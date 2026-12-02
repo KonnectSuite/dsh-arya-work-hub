@@ -8,7 +8,7 @@
 // Loaded by the Harness web shell through `window.__ModuleLoader__`, so React
 // comes from the shell's own copy and there is no build step.
 window.__ModuleLoader__.load({
-  id: '@aryacode/dsh-arya-frommconnect-hub',
+  id: '@aryacode/dsh-arya-work-hub',
   factory(require) {
     'use strict'
 
@@ -228,6 +228,7 @@ window.__ModuleLoader__.load({
       'setup.diagnostics': 'Check again',
       'setup.checking': 'Checking…',
       'setup.install': 'Install',
+    'setup.installClient': 'Install psql',
       'setup.upgrade': 'Upgrade',
       'setup.redetect': 'Re-detect',
       'setup.restore': 'Restore',
@@ -1939,6 +1940,15 @@ window.__ModuleLoader__.load({
         if (state?.settings && !form) setForm({ ...state.settings })
       }, [state, form])
 
+      // While psql downloads, the dependency row carries the percentage. Ask
+      // again every two seconds and stop by itself once the install settles.
+      const install = diagnostics.value?.tools?.install
+      useEffect(() => {
+        if (install?.state !== 'running') return undefined
+        const timer = setTimeout(bump, 2000)
+        return () => clearTimeout(timer)
+      }, [install?.state, install?.received, install?.stage, bump])
+
       // The provider list is fetched once; the model list again whenever the
       // provider changes, because a model belongs to exactly one provider.
       const providers = useLoader(() => api(ROUTES.options), [])
@@ -2262,6 +2272,7 @@ window.__ModuleLoader__.load({
       const rows = diagnostics.value?.rows ?? []
       const ACTION_LABELS = {
         'pip-install': t('setup.install'),
+        'install-dbclient': t('setup.installClient'),
         'pip-upgrade': t('setup.upgrade'),
         're-detect': t('setup.redetect'),
         'restore-templates': t('setup.restore'),

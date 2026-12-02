@@ -99,6 +99,9 @@ test('the client registers the sidebar id the settings module declares', () => {
   const client = read('client.js')
   assert.match(client, new RegExp(`id:\\s*'${SIDEBAR_ID}'`), 'sidebar.panellist registration')
   assert.match(client, new RegExp(`key:\\s*'${SIDEBAR_ID}'`), 'main panel registration')
+  // The bundle is keyed by the plugin id: a stale id here is a sidebar entry
+  // that renders nothing, with no error anywhere to say why.
+  assert.match(client, new RegExp(`__ModuleLoader__\\.load\\(\\{\\s*\\n\\s*id:\\s*'${PLUGIN_ID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'`), 'bundle id matches the package name')
 })
 
 test('both halves agree on the route table', () => {

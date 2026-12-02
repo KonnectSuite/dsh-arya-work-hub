@@ -553,10 +553,40 @@ test('diagnostics marks a deleted template missing and offers the restore action
   assert.equal(templates.action, 'restore-templates')
 })
 
+test('diagnostics offers the psql download on a workstation that has no client', async () => {
+  const { api, root } = await makeApi()
+  await api.saveSettings({ dbMode: 'server', dbDriver: 'postgres', dbServer: 'db.example', dbName: 'appdb', dbUser: 'app' })
+
+  const payload = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
+  const row = payload.rows.find(entry => entry.id === 'dbclient')
+  assert.equal(row.state, 'missing', 'a shared database with no client is a problem worth a red row')
+  assert.equal(row.action, 'install-dbclient', 'and the row itself is where it gets fixed')
+  assert.match(row.detail, /psql is not installed/)
+  assert.equal(payload.tools.install.state, 'idle', 'nothing downloaded yet')
+  assert.equal(payload.tools.folder, path.join(root, 'tools'), 'the row names the folder the install writes into')
+})
+
+test('the psql download is offered for PostgreSQL only, and refused for anything else', async () => {
+  const { api } = await makeApi()
+  await api.saveSettings({ dbMode: 'server', dbDriver: 'sqlserver', dbServer: 'db.example', dbName: 'appdb', dbUser: 'app' })
+
+  const diagnostics = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
+  const row = diagnostics.rows.find(entry => entry.id === 'dbclient')
+  assert.equal(row.state, 'missing')
+  assert.equal(row.action, null, 'sqlcmd is not a plain download, so no button is offered')
+  assert.match(row.detail, /SQL Server command-line tools/, 'the detail says where it comes from instead')
+
+  const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'install-dbclient' }))
+  assert.equal(response.status, 409)
+  const payload = await jsonOf(response)
+  assert.equal(payload.code, 'unsupported_driver')
+  assert.match(payload.error, /psql, the PostgreSQL client/)
+})
+
 test('pip-install runs against the probed interpreter and re-probes afterwards', async () => {
   const installs = []
   const { api } = await makeApi({
-    runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install â€¦', exitCode: 0, tail: '' } } }
+    runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install …', exitCode: 0, tail: '' } } }
   })
   const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'pip-install' })))
   assert.equal(payload.ok, true)

@@ -42,7 +42,7 @@ github:KonnectSuite/dsh-arya-work-hub#v1.2.0
 
 The bare form follows `main` and needs a reinstall to change; the tagged form is what a shop floor should run, because "the version that worked yesterday" stays installable.
 
-3. Make sure the package name is also listed in `dsh.profile.bundles` in that manifest — a dependency that is not in the bundle list is installed but never loaded. The plugin's id is `@aryacode/dsh-arya-frommconnect-hub`.
+3. Make sure the package name is also listed in `dsh.profile.bundles` in that manifest — a dependency that is not in the bundle list is installed but never loaded. The plugin's id is `@aryacode/dsh-arya-work-hub`.
 4. Restart AryaCode. The `FrommConnect` entry appears in the left sidebar.
 
 A git install is a normal `pnpm` dependency of the profile: it needs `git` on the machine and access to GitHub. The Setup section reports git as a row so you can tell a git problem from a plugin problem.
@@ -51,7 +51,7 @@ A git install is a normal `pnpm` dependency of the profile: it needs `git` on th
 
 ```powershell
 git clone https://github.com/KonnectSuite/dsh-arya-work-hub.git
-cd dsh-arya-frommconnect-hub
+cd dsh-arya-work-hub
 npm run check && npm test
 ```
 
@@ -138,7 +138,7 @@ Local mode is the default: one machine, one database, no server. Point Setup at 
 | "No model configured" | No provider, or the pinned provider was removed | AryaCode model settings, or clear the pinned provider/model in Setup |
 | Report or quote has `[Square Brackets]` left | Someone changed a template label the filler looks for | [docs/templates.md](docs/templates.md); or Setup → Restore bundled templates |
 | "This record changed in another tab" | Two windows open on the same record | Reload that record; nothing was overwritten |
-| Sidebar entry missing | Package installed but not in the bundle list, or AryaCode not restarted | Add `@aryacode/dsh-arya-frommconnect-hub` to `dsh.profile.bundles`, restart |
+| Sidebar entry missing | Package installed but not in the bundle list, or AryaCode not restarted | Add `@aryacode/dsh-arya-work-hub` to `dsh.profile.bundles`, restart |
 
 ## Development
 

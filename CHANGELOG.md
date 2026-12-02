@@ -8,6 +8,16 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 Nothing yet.
 
+## [0.3.0] — 2026-12-02
+
+### Added
+
+- **Install psql from the dependency row.** `psql` — the client that talks to a shared PostgreSQL database — is now an optional dependency with its own row in Setup. When records live on this computer the row says it is not needed; switch to *Shared server* on a machine without it and the row turns red and offers **Install psql**. The button fetches the official EDB Windows binaries, unpacks `bin` and `lib` into `%USERPROFILE%\.dsh-frommconnect\tools\psql`, proves the newly unpacked client starts before touching anything, and shows the download's progress in the row. Nothing needs administrator rights. SQL Server's `sqlcmd` is not fetched this way — the row says where it comes from instead of pretending.
+
+### Changed
+
+- **The package is `@aryacode/dsh-arya-work-hub`.** It matches the repository name at last; the plugin card in the Harness read `aryacode/dsh-arya-frommconnect-hub`, which named the customer rather than the product. Records and settings are untouched: they live in `~/.dsh-frommconnect`, not under the package name. **Installs have to be re-added once** — the dependency key in the profile's `package.json` and the `dsh.profile.bundles` entry both change.
+
 ## [0.2.0] — 2026-12-02
 
 ### Added

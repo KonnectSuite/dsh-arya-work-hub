@@ -17,11 +17,11 @@ Or by hand in `~/.aryacode/profiles/desktop/package.json`:
 ```json
 {
   "dependencies": {
-    "@aryacode/dsh-arya-frommconnect-hub": "github:KonnectSuite/dsh-arya-work-hub#v0.1.0"
+    "@aryacode/dsh-arya-work-hub": "github:KonnectSuite/dsh-arya-work-hub#v0.1.0"
   },
   "dsh": {
     "profile": {
-      "bundles": ["@aryacode/dsh-arya-frommconnect-hub"]
+      "bundles": ["@aryacode/dsh-arya-work-hub"]
     }
   }
 }
@@ -114,11 +114,15 @@ Two things worth knowing:
 
 ### PostgreSQL on another machine
 
-The plugin needs `psql` on **each workstation** — it is the program that talks to the server. Windows has no package manager that reliably has it, so the plainest route is the PostgreSQL binaries zip:
+The plugin needs `psql` on **each workstation** — it is the program that talks to the server. Windows has no package manager that reliably has it. The Setup tab can fetch it for you:
 
-1. Download `postgresql-17.x-windows-x64-binaries.zip` from [enterprisedb.com/download-postgresql-binaries](https://www.enterprisedb.com/download-postgresql-binaries) (about 370 MB; no installer, no service).
-2. Unzip it and copy the `pgsql\bin` and `pgsql\lib` folders into `%USERPROFILE%\.dsh-frommconnect\tools\psql\`. You end up with `…\tools\psql\bin\psql.exe`.
-3. Nothing else: the Setup tab looks beside the data folder first, then at **Database client** under *Folders*, then on `PATH`. The dependency table says which of those answered.
+1. Switch **Where records live** to *Shared server*. If `psql` is absent, the **Database client (psql or sqlcmd)** row turns red and offers **Install psql**.
+2. Press it. It downloads the official `postgresql-17.x-windows-x64-binaries.zip` from enterprisedb.com (about 370 MB, no administrator rights), unpacks `bin` and `lib` into `%USERPROFILE%\.dsh-frommconnect\tools\psql\`, and proves the new client starts before replacing anything. The row shows the percentage while it runs; a failed attempt says why and leaves the button there for a retry.
+3. The row turns green when `psql --version` answers — usually without a restart, because the dependency table re-probes on every refresh.
+
+Doing it by hand works too: download the zip, unzip it, and copy `pgsql\bin` and `pgsql\lib` into the same `…\tools\psql\` folder. Either way you end up with `…\tools\psql\bin\psql.exe`. The Setup tab looks beside the data folder first, then at **Database client** under *Folders*, then on `PATH`, and the dependency table says which of those answered.
+
+SQL Server's `sqlcmd` is **not** fetched this way: it comes with the SQL Server command-line tools, so the row names it and stops. Only the PostgreSQL client is a plain download.
 
 Where the server is in your Tailscale network, use its `100.x` address in **Server**; wherever it is on the shop Wi-Fi, use the `10.x` or `192.168.x` address. Port blank means 5432. The server must allow that address in `pg_hba.conf` and its firewall — the two things that produce "connection timed out" when everything else is right.
 

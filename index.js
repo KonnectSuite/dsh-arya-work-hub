@@ -26,6 +26,7 @@ import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
 import { exchange as exchangeWithServer } from './lib/sync.js'
+import { PSQL_DIST, installPsql } from './lib/tools.js'
 import { PLUGIN_ID, ROW_ID, SETTING_FIELDS, SETTING_GROUPS, normalizeSettings, resolveTemplate, settingsFile } from './lib/settings.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -475,6 +476,54 @@ export function createApi(options = {}) {
   /** The last server exchange, kept for the page and the timer. */
   let lastExchange = null
   let lastAttempt = 0
+
+  /**
+   * The psql install, as the Setup tab watches it. The download takes minutes,
+   * so the action returns at once and the row reads this on every refresh;
+   * the reverse (one request held open for 400 MB) times out on a slow link.
+   */
+  let clientInstall = null
+  let clientInstalling = false
+
+  function installSnapshot() {
+    return clientInstall ? { ...clientInstall } : { state: 'idle' }
+  }
+
+  function toolsFolder(current) {
+    return path.join(path.dirname(current.dataDir), 'tools')
+  }
+
+  async function runClientInstall(current) {
+    const toolsDir = toolsFolder(current)
+    clientInstall = {
+      state: 'running',
+      stage: 'downloading',
+      received: 0,
+      total: PSQL_DIST.bytes,
+      startedAt: new Date().toISOString(),
+      version: '',
+      command: '',
+      error: ''
+    }
+    clientInstalling = true
+    try {
+      const result = await installPsql({
+        toolsDir,
+        onProgress: (received, total) => {
+          clientInstall.received = received
+          clientInstall.total = total || PSQL_DIST.bytes
+        },
+        onStage: stage => { clientInstall.stage = stage }
+      })
+      clientInstall = { ...clientInstall, state: 'done', stage: 'done', command: result.command, version: result.version, finishedAt: new Date().toISOString() }
+      runtime.log?.(`frommconnect-hub: psql ${result.version} installed at ${result.command}`)
+    } catch (error) {
+      clientInstall = { ...clientInstall, state: 'failed', stage: 'failed', error: String(error?.message ?? error).slice(0, 300), finishedAt: new Date().toISOString() }
+      runtime.log?.(`frommconnect-hub: psql install failed: ${clientInstall.error}`)
+    } finally {
+      clientInstalling = false
+    }
+  }
 
   /**
    * One exchange with the shared server, and the only place that decides whether
@@ -1120,7 +1169,15 @@ export function createApi(options = {}) {
 
     const targetProfile = profileFromSettings(current)
     const database = targetProfile
-      ? { shared: true, driver: targetProfile.driver, client: targetProfile.client, location: clientLocation(targetProfile) }
+      ? {
+        shared: true,
+        driver: targetProfile.driver,
+        client: targetProfile.client,
+        location: clientLocation(targetProfile),
+        // psql is fetchable from the row; sqlcmd is not.
+        installable: targetProfile.driver === 'postgres',
+        install: installSnapshot()
+      }
       : { shared: false, client: driverInfo(current.dbDriver).client }
 
     const report = buildDependencyReport({
@@ -1131,7 +1188,7 @@ export function createApi(options = {}) {
       database,
       git: await runtime.probeGit()
     })
-    return json({ ok: true, ...report, settingsFields: SETTING_FIELDS, settingGroups: SETTING_GROUPS, settings: current })
+    return json({ ok: true, ...report, tools: { install: installSnapshot(), folder: toolsFolder(current) }, settingsFields: SETTING_FIELDS, settingGroups: SETTING_GROUPS, settings: current })
   }
 
   async function countProviders() {
@@ -1188,6 +1245,23 @@ export function createApi(options = {}) {
           ]
         })
         return json({ ok: true, created, message: created.length ? `Restored ${created.length} file(s).` : 'Templates were already in place.' })
+      }
+      case 'install-dbclient': {
+        if (current.dbDriver !== 'postgres') {
+          return json({
+            error: 'This button installs psql, the PostgreSQL client. For SQL Server, install the sqlcmd tools on this PC (they come with the SQL Server tooling) and this row will find them.',
+            code: 'unsupported_driver'
+          }, 409)
+        }
+        if (clientInstalling) return json({ ok: true, started: false, install: installSnapshot(), message: 'The client is already downloading.' })
+        clientInstall = null
+        void runClientInstall(current)
+        return json({
+          ok: true,
+          started: true,
+          install: installSnapshot(),
+          message: `Downloading the PostgreSQL ${PSQL_DIST.version} client. The row shows progress; this tab refreshes itself.`
+        })
       }
       case 're-detect': {
         pythonCache = null

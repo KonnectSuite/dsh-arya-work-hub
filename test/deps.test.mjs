@@ -183,10 +183,11 @@ test('the database client is only a problem when records are shared', () => {
 
   const missing = buildDependencyReport({
     ...ALL_GOOD,
-    database: { shared: true, driver: 'postgres', client: 'psql', location: { found: false, looked: ['C:\\x\\psql\\bin\\psql.exe'] } }
+    database: { shared: true, driver: 'postgres', client: 'psql', installable: true, location: { found: false, looked: ['C:\\x\\psql\\bin\\psql.exe'] } }
   })
   assert.equal(rowById(missing, 'dbclient').state, 'missing')
   assert.match(rowById(missing, 'dbclient').detail, /psql is not installed/)
+  assert.equal(rowById(missing, 'dbclient').action, 'install-dbclient', 'psql can be fetched from the row')
 
   const found = buildDependencyReport({
     ...ALL_GOOD,
@@ -194,4 +195,57 @@ test('the database client is only a problem when records are shared', () => {
   })
   assert.equal(rowById(found, 'dbclient').state, 'ok')
   assert.match(rowById(found, 'dbclient').detail, /psql\.exe/)
+})
+
+test('sqlcmd is named but never offered as a download, because only psql is fetched', () => {
+  const report = buildDependencyReport({
+    ...ALL_GOOD,
+    database: { shared: true, driver: 'sqlserver', client: 'sqlcmd', installable: false, location: { found: false, looked: [] } }
+  })
+  const row = rowById(report, 'dbclient')
+  assert.equal(row.state, 'missing')
+  assert.equal(row.action, null)
+  assert.match(row.detail, /SQL Server command-line tools/)
+})
+
+test('a running install shows its percentage without claiming the client works', () => {
+  const report = buildDependencyReport({
+    ...ALL_GOOD,
+    database: {
+      shared: true,
+      driver: 'postgres',
+      client: 'psql',
+      installable: true,
+      location: { found: false, looked: [] },
+      install: { state: 'running', stage: 'downloading', received: 162 * 1048576, total: 386 * 1048576 }
+    }
+  })
+  const row = rowById(report, 'dbclient')
+  assert.equal(row.state, 'missing', 'a download in progress is not an installed client')
+  assert.equal(row.action, null, 'no second install while one runs')
+  assert.match(row.detail, /41%/)
+  assert.match(row.detail, /162 MB of 386 MB/)
+
+  const unpacking = buildDependencyReport({
+    ...ALL_GOOD,
+    database: { shared: true, driver: 'postgres', client: 'psql', installable: true, location: { found: false, looked: [] }, install: { state: 'running', stage: 'unpacking', received: 0, total: 0 } }
+  })
+  assert.match(rowById(unpacking, 'dbclient').detail, /unpacking/)
+})
+
+test('a failed install says why, and still offers the button', () => {
+  const report = buildDependencyReport({
+    ...ALL_GOOD,
+    database: {
+      shared: true,
+      driver: 'postgres',
+      client: 'psql',
+      installable: true,
+      location: { found: false, looked: ['C:\\x\\psql\\bin\\psql.exe'] },
+      install: { state: 'failed', error: 'The download did not finish.' }
+    }
+  })
+  const row = rowById(report, 'dbclient')
+  assert.match(row.detail, /Last attempt failed: The download did not finish\./)
+  assert.equal(row.action, 'install-dbclient')
 })

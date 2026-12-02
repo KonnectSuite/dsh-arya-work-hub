@@ -14,7 +14,7 @@ import {
 const HOME = path.resolve(path.sep, 'Users', 'kimphung')
 
 test('the plugin, row and sidebar identifiers are the ones the patch and manifest declare', () => {
-  assert.equal(PLUGIN_ID, '@aryacode/dsh-arya-frommconnect-hub')
+  assert.equal(PLUGIN_ID, '@aryacode/dsh-arya-work-hub')
   assert.equal(ROW_ID, 'frommconnect-hub')
   assert.equal(SIDEBAR_ID, 'frommconnect')
 })
