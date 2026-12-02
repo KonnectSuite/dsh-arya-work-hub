@@ -72,6 +72,15 @@ test('sqlcmd signs in as the Windows account unless a user is named', () => {
   assert.ok(!named.some(argument => /password/i.test(argument)))
 })
 
+test('an empty database means "none", not "the configured one"', () => {
+  // The retry after "cannot open database" has to run without a database at
+  // all, so '' must not fall back to the profile's name — and undefined must.
+  const settings = profile({ dbServer: 'shop-sql', dbName: 'FrommConnect' })
+  assert.ok(sqlserverArgs(settings, { query: 'SELECT 1' }).includes('-d'))
+  assert.ok(!sqlserverArgs(settings, { query: 'SELECT 1', database: '' }).includes('-d'))
+  assert.ok(!postgresArgs({ ...settings, driver: 'postgres' }, { query: 'SELECT 1', database: '' }).includes('-d'))
+})
+
 test('psql gets the password through the environment, not the command line', () => {
   const args = postgresArgs(profile({ dbDriver: 'postgres', dbServer: 'shop-pg', dbName: 'frommconnect', dbUser: 'svc_fromm' }), { query: 'SELECT 1' })
   assert.equal(args[args.indexOf('-h') + 1], 'shop-pg')

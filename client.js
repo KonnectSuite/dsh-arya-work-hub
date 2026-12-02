@@ -1914,8 +1914,9 @@ window.__ModuleLoader__.load({
           })
           setProbe({ ok: Boolean(payload.ok), message: payload.message, detail: payload.detail, target: payload.target })
           // Even a failed test can carry a list worth showing: "that database
-          // is not there" arrives with the databases that are.
-          setCatalog(payload.catalog ?? null)
+          // is not there" arrives with the databases that are. A failure with
+          // no list at all must not wipe the choices already on screen.
+          if (payload.catalog) setCatalog(payload.catalog)
         } catch (caught) {
           setProbe({ ok: false, message: caught.message })
           setCatalog(null)
