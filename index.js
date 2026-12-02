@@ -21,7 +21,7 @@ import { AiError, jsonCompletion, resolveRoute, streamText } from './lib/ai.js'
 import { openDb, kindDir } from './lib/db.js'
 import { buildDependencyReport } from './lib/deps.js'
 import { DocxError, fill as fillDocx, outline as outlineDocx, runScript, toPdf } from './lib/docx.js'
-import { SECRET_REF, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
+import { SECRET_REF, catalog, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
@@ -1189,6 +1189,10 @@ export function createApi(options = {}) {
         if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
         const password = await databasePassword(payload?.password)
         const result = await testConnection(target, { password })
+        // A connection that works is also the moment the free-text fields can
+        // become choices, so the catalog rides back with the answer instead of
+        // costing a second round trip.
+        const lists = result.ok || result.code === 'no-database' ? await catalog(target, { password }) : null
         return json({
           ok: result.ok,
           target: {
@@ -1199,8 +1203,15 @@ export function createApi(options = {}) {
             user: target.user || 'the Windows account',
             schema: target.schema
           },
+          catalog: lists ? { databases: lists.databases, schemas: lists.schemas, servers: lists.servers } : null,
           ...result
         })
+      }
+      case 'database-catalog': {
+        const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))
+        if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
+        const password = await databasePassword(payload?.password)
+        return json(await catalog(target, { password }))
       }
       case 'list-databases': {
         const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))

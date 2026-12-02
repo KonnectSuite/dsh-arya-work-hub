@@ -114,6 +114,8 @@ Two things worth knowing:
 
 **This section configures the connection; it does not yet exchange records.** Until store-and-forward sync ships, a record is still written to this computer's `hub.sqlite`, whatever the mode says — the Setup tab prints that reminder under the buttons rather than pretending otherwise. The value of configuring it now is that the connection is proven before any work depends on it.
 
+**After a successful test the fields become choices.** *Server* offers the SQL Server instances installed on this computer, *Database* offers everything the account can see, and *Schema* offers the schemas inside the chosen database. They stay typeable on purpose: a database you have not created yet still has to be nameable, and the shop server is usually on another machine. If the database name is wrong, the test says so and still fills the database list, so the fix is one pick away. *List databases* re-reads the same lists without changing the test result.
+
 ## 4. First run
 
 On the first start the plugin creates its folders and copies the two templates out of the package into `~/.dsh-frommconnect/templates`. It never overwrites a template that already exists, so your edits are safe.

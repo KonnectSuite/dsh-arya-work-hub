@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  DRIVERS, MODES, SECRET_REF, explain, firstSentence, postgresArgs, profileFromSettings,
-  serverSpec, sqlserverArgs
+  DRIVERS, MODES, SECRET_REF, catalog, explain, firstSentence, isUserSchema, listLocalServers,
+  parseRegServers, postgresArgs, profileFromSettings, schemaQueryFor, serverSpec, sqlserverArgs
 } from '../lib/dbconn.js'
 import { normalizeSettings } from '../lib/settings.js'
 
@@ -98,4 +98,40 @@ test('a failed connection is explained in one sentence, in terms the operator ca
   assert.match(said('could not translate host name "shop-pg"'), /does not resolve/i)
   assert.match(said('connection refused'), /nothing is listening/i)
   assert.equal(said('something new and unheard of'), '', 'unknown errors are shown as they are, not guessed at')
+})
+test('the schema list asks the right catalogue and keeps only schemas a shop would use', () => {
+  assert.match(schemaQueryFor('sqlserver'), /sys\.schemas/)
+  assert.match(schemaQueryFor('postgres'), /information_schema\.schemata/)
+
+  // SQL Server keeps its fixed database roles in the same catalogue, and
+  // PostgreSQL keeps its own machinery there. A list of thirteen where one
+  // matters is worse than a list of one.
+  for (const noise of ['db_owner', 'db_datareader', 'sys', 'INFORMATION_SCHEMA', 'guest', 'pg_catalog', 'pg_toast']) {
+    assert.equal(isUserSchema(noise), false, `${noise} is not somewhere a shop puts a table`)
+  }
+  assert.equal(isUserSchema('dbo'), true)
+  assert.equal(isUserSchema('FrommConnect'), true)
+  assert.equal(isUserSchema(''), false)
+})
+
+test('installed instances are read from the registry line by line', () => {
+  const text = [
+    'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\Instance Names\\SQL',
+    '    (Default)    REG_SZ    ',
+    '    MSSQLSERVER    REG_SZ    MSSQL16.MSSQLSERVER',
+    '    SQLEXPRESS    REG_SZ    MSSQL16.SQLEXPRESS',
+    ''
+  ].join('\r\n')
+  assert.deepEqual(parseRegServers(text, 'SHOP-PC'), ['SHOP-PC', 'SHOP-PC\\SQLEXPRESS'])
+  assert.deepEqual(parseRegServers('', 'SHOP-PC'), [])
+  assert.deepEqual(listLocalServers({ platform: 'linux' }), [], 'no registry off Windows, and no guessing')
+})
+
+test('asking for the catalog without a server says so instead of returning nonsense', async () => {
+  const result = await catalog(null)
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'not-configured')
+  assert.deepEqual(result.databases, [])
+  assert.deepEqual(result.schemas, [])
+  assert.ok(Array.isArray(result.servers), 'the local instance list is still useful before a server is named')
 })

@@ -246,6 +246,8 @@ window.__ModuleLoader__.load({
       'setup.passwordSaved': 'Password saved',
       'setup.passwordCleared': 'Password forgotten',
       'setup.syncPending': 'The server is configured and can be tested. Records are still saved to this computer\'s database — the exchange with the server is the next piece of work.',
+      'setup.dbListHint': 'Test the connection and the server\'s databases, schemas and installed instances become suggestions in the fields above. They stay typeable: a database you have not created yet still has to be nameable.',
+      'setup.dbLoaded': '{dbs} database(s) and {schemas} schema(s) loaded into the fields above.',
 
       'state.ok': 'ready',
       'state.missing': 'missing',
@@ -394,6 +396,8 @@ window.__ModuleLoader__.load({
       '.fc-probe.ok{border-left:3px solid #2f7d4f}',
       '.fc-probe.bad{border-left:3px solid #b4423a}',
       '.fc-probe p{margin:0;color:var(--dsw-alias-label-secondary,#5f6368)}',
+      '.fc-combo{display:flex;flex:1 1 auto;min-width:0}',
+      '.fc-combo>input{width:100%}',
       '.fc-crumbs{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0 0 7px}',
       '.fc-crumbs button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}',
       '.fc-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 4px}',
@@ -632,6 +636,25 @@ window.__ModuleLoader__.load({
         value: value ?? '', rows, placeholder, autoComplete: 'off',
         onChange: event => onChange(event.target.value)
       })
+    }
+
+    // A text box that offers what the server said, without trapping the
+    // operator in it: a database that does not exist yet still has to be
+    // nameable, so this is a datalist rather than a select.
+    function ComboInput({ id, value, options, onChange, placeholder }) {
+      const listId = `${id}-list`
+      return h('span', { className: 'fc-combo' },
+        h('input', {
+          type: 'text',
+          value: value ?? '',
+          placeholder,
+          autoComplete: 'off',
+          list: options?.length ? listId : undefined,
+          onChange: event => onChange(event.target.value)
+        }),
+        options?.length
+          ? h('datalist', { id: listId }, options.map(option => h('option', { key: option, value: option })))
+          : null)
     }
 
     function Select({ value, onChange, options, blank }) {
@@ -1822,6 +1845,10 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('')
       const [password, setPassword] = useState('')
       const [probe, setProbe] = useState(null)
+      // Filled by a connection test: once the server has answered, three
+      // free-text fields become choices. Null means "not asked yet", which is
+      // different from "asked, nothing there".
+      const [catalog, setCatalog] = useState(null)
 
       useEffect(() => {
         if (state?.settings && !form) setForm({ ...state.settings })
@@ -1886,8 +1913,12 @@ window.__ModuleLoader__.load({
             method: 'POST', body: { action: 'test-database', settings: form, password }
           })
           setProbe({ ok: Boolean(payload.ok), message: payload.message, detail: payload.detail, target: payload.target })
+          // Even a failed test can carry a list worth showing: "that database
+          // is not there" arrives with the databases that are.
+          setCatalog(payload.catalog ?? null)
         } catch (caught) {
           setProbe({ ok: false, message: caught.message })
+          setCatalog(null)
         } finally {
           setBusy('')
         }
@@ -1898,15 +1929,22 @@ window.__ModuleLoader__.load({
         setProbe(null)
         try {
           const payload = await api(ROUTES.action, {
-            method: 'POST', body: { action: 'list-databases', settings: form, password }
+            method: 'POST', body: { action: 'database-catalog', settings: form, password }
           })
           const names = payload.databases ?? []
+          setCatalog(names.length || payload.servers?.length
+            ? { databases: names, schemas: payload.schemas ?? [], servers: payload.servers ?? [] }
+            : null)
           setProbe({
             ok: Boolean(payload.ok),
-            message: payload.ok ? (names.length ? names.join(' · ') : t('setup.listDbEmpty')) : payload.message
+            message: payload.ok
+              ? (names.length ? names.join(' · ') : t('setup.listDbEmpty'))
+              : payload.message,
+            detail: payload.ok && payload.schemas?.length ? `${payload.schemas.length} schema(s): ${payload.schemas.join(' · ')}` : ''
           })
         } catch (caught) {
           setProbe({ ok: false, message: caught.message })
+          setCatalog(null)
         } finally {
           setBusy('')
         }
@@ -1949,8 +1987,27 @@ window.__ModuleLoader__.load({
             : { value: option, label: titleWord(option) }))
       }
 
+      // What the connected server said about itself. Each key maps to the one
+      // field it can fill, and an empty list falls back to free text.
+      const suggestionsFor = field => {
+        if (!catalog) return null
+        if (field.key === 'dbServer') return catalog.servers ?? []
+        if (field.key === 'dbName') return catalog.databases ?? []
+        if (field.key === 'dbSchema') return catalog.schemas ?? []
+        return null
+      }
+
       const control = field => {
         const value = form?.[field.key] ?? ''
+        const suggestions = suggestionsFor(field)
+        if (suggestions && suggestions.length) {
+          return h(ComboInput, {
+            id: `fc-sug-${field.key}`,
+            value,
+            options: suggestions,
+            onChange: next => setValue(field.key, next)
+          })
+        }
         if (field.kind === 'textarea') {
           return h(TextArea, { value, rows: 3, onChange: next => setValue(field.key, next) })
         }
@@ -2027,6 +2084,7 @@ window.__ModuleLoader__.load({
           state?.features?.sync === false
             ? h('p', { className: 'fc-hint' }, t('setup.syncPending'))
             : null,
+          catalog ? null : h('p', { className: 'fc-hint' }, t('setup.dbListHint')),
           h('div', { className: 'fc-actions tight' },
             h(Button, {
               kind: 'primary', icon: 'plug', disabled: busy === 'test-db', onClick: testDatabase
@@ -2037,7 +2095,12 @@ window.__ModuleLoader__.load({
               h('b', null, probe.ok ? t('setup.dbOk') : t('setup.dbFail')),
               probe.target ? h('span', { className: 'fc-status' }, `${probe.target.driver} · ${probe.target.server} · ${probe.target.database}`) : null,
               h('p', null, probe.message ?? ''),
-              probe.detail ? h('span', { className: 'fc-status' }, probe.detail) : null)
+              probe.detail ? h('span', { className: 'fc-status' }, probe.detail) : null,
+              catalog?.databases?.length
+                ? h('span', { className: 'fc-status' }, t('setup.dbLoaded')
+                  .replace('{dbs}', String(catalog.databases.length))
+                  .replace('{schemas}', String(catalog.schemas?.length ?? 0)))
+                : null)
             : null)
         : null
 
