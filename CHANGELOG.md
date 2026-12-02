@@ -8,6 +8,13 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 Nothing yet.
 
+## [0.3.2] — 2026-12-02
+
+### Added
+
+- **Re-send everything.** A quiet button beside **Sync now** forgets which rows have already been offered and sends them all again. Sending is an upsert, so a row that did land is overwritten by itself; a row the server never took finally arrives. The pull watermarks are left alone — they record what came in, and nothing about them is in doubt.
+- **A warning when the server is behind.** If the server holds fewer customers, calls or quotes than this computer has, the Sync report says so with the numbers ("0 of 1 customers"), because a missing row cannot be spotted from the exchange itself once the watermark has moved past it.
+
 ## [0.3.1] — 2026-12-02
 
 ### Added

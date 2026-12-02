@@ -251,6 +251,20 @@ test('a pulled record this computer cannot take is counted and named, not swallo
   assert.equal(db.customers().length, 1)
 })
 
+test('re-sending offers every row again and leaves the pull watermarks alone', async (t) => {
+  const db = await tempDb(t)
+  db.saveCall({ id: 'SC-2026-778', customer: 'Example Automation' })
+  db.setSyncCursor('calls', 'push', cursorOf('2026-12-02T12:00:00.000Z', 'SC-2026-778'))
+  db.setSyncCursor('calls', 'pull', cursorOf('2026-12-02T12:00:00.000Z', 'SC-2026-999'))
+
+  const cleared = db.resetPushCursors()
+  assert.equal(cleared, 1)
+  assert.equal(db.syncCursor('calls', 'push'), '')
+  assert.equal(db.syncCursor('calls', 'pull'), cursorOf('2026-12-02T12:00:00.000Z', 'SC-2026-999'))
+  // The row is offered again, even though its stamp did not change.
+  assert.ok(db.syncChanges('calls', db.syncCursor('calls', 'push')).some(row => row.id === 'SC-2026-778'))
+})
+
 test('a renamed quote leaves a tombstone for the number it abandoned', async (t) => {
   const db = await tempDb(t)
   db.saveQuote({ id: 'FC-Q-2026-901', customer: 'Example Automation' })

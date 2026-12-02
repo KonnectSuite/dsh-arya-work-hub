@@ -261,6 +261,9 @@ window.__ModuleLoader__.load({
   'setup.syncCount': '{out} went out · {in} came in',
   'setup.syncServer': 'On the server: {list}',
   'setup.syncSkipped': '{n} record(s) could not be applied: this computer already holds a record with the same name. Rename or delete that one, then sync again.',
+  'setup.syncReset': 'Re-send everything',
+  'setup.syncResetHint': 'If the server is missing records this computer has, re-send them all. A row that already landed is simply overwritten by itself.',
+  'setup.syncShort': 'The server holds {list}. Press Re-send everything to put them back.',
   'setup.syncNever': 'No exchange yet on this computer.',
   'setup.syncPending': 'Records are saved here first and travel to the server when it answers.',
       'setup.dbListHint': 'Test the connection and the server\'s databases, schemas and installed instances become suggestions in the fields above. They stay typeable: a database you have not created yet still has to be nameable.',
@@ -1990,10 +1993,10 @@ window.__ModuleLoader__.load({
 
       // The exchange answers with its own report, so it gets its own handler
       // instead of the generic one: "0 records" is an answer, not a failure.
-      const runSync = async () => {
-        setBusy('sync-now')
+      const runSync = async (action = 'sync-now') => {
+        setBusy(action)
         try {
-          const payload = await api(ROUTES.action, { method: 'POST', body: { action: 'sync-now', password } })
+          const payload = await api(ROUTES.action, { method: 'POST', body: { action, password } })
           // The route answers {ok, sync}; the row under the button wants the
           // report itself (counts, message, stamp).
           const report = payload.sync ?? payload
@@ -2255,8 +2258,14 @@ window.__ModuleLoader__.load({
           h(Button, {
             icon: 'refresh',
             disabled: busy === 'sync-now' || form?.dbMode !== 'server',
-            onClick: runSync
-          }, t('setup.syncNow'))),
+            onClick: () => runSync()
+          }, t('setup.syncNow')),
+          h(Button, {
+            kind: 'ghost',
+            disabled: busy === 'sync-reset' || form?.dbMode !== 'server',
+            onClick: () => runSync('sync-reset')
+          }, t('setup.syncReset'))),
+        h('p', { className: 'fc-hint' }, t('setup.syncResetHint')),
         (() => {
           const report = lastSync ?? state?.lastExchange
           if (!report) return h('p', { className: 'fc-hint' }, t('setup.syncNever'))
@@ -2267,6 +2276,15 @@ window.__ModuleLoader__.load({
             report.skipped
               ? h('p', null, t('setup.syncSkipped').replace('{n}', String(report.skipped)))
               : null,
+            (() => {
+              // A row this computer recorded but the server never took cannot be
+              // noticed from the exchange alone: the watermark has moved past it.
+              if (!report.server || !state?.stats) return null
+              const short = [['customers', state.stats.customers], ['calls', state.stats.calls], ['quotes', state.stats.quotes]]
+                .filter(([key, local]) => Number(local) > Number(report.server[key] ?? 0))
+                .map(([key, local]) => `${report.server[key] ?? 0} of ${local} ${key}`)
+              return short.length ? h('p', null, t('setup.syncShort').replace('{list}', short.join(' · '))) : null
+            })(),
             report.server
               ? h('span', { className: 'fc-status' }, t('setup.syncServer').replace('{list}',
                 Object.entries(report.server).map(([key, value]) => `${value} ${key}`).join(' · ')))

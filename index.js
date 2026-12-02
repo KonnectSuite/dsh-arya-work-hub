@@ -1346,6 +1346,16 @@ export function createApi(options = {}) {
         const result = await runExchange(current, password)
         return json({ ok: Boolean(result?.ok), sync: result }, result?.ok ? 200 : 502)
       }
+      case 'sync-reset': {
+        if (current.dbMode !== 'server') return json({ error: 'Choose "Shared server" on the Setup tab first.', code: 'not_configured' }, 409)
+        if (!profileFromSettings(current)) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
+        // Offer every row again, then spend one exchange on it: the operator
+        // pressed this because the server is missing something it never took.
+        const cleared = db.resetPushCursors()
+        const password = await databasePassword(payload?.password)
+        const result = await runExchange(current, password)
+        return json({ ok: Boolean(result?.ok), cleared, sync: result }, result?.ok ? 200 : 502)
+      }
       case 'database-catalog': {
         const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))
         if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
