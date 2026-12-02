@@ -340,6 +340,22 @@ export function createApi(options = {}) {
 
   // ------------------------------------------------------------ customers
 
+  /**
+   * The sentence a refused delete hands back. A delete is refused when a
+   * record still names the row, so the answer has to say which records: a
+   * count alone leaves the operator hunting for them.
+   */
+  function inUseMessage(usage) {
+    const label = usage.customer?.name ?? usage.contact?.name ?? 'That record'
+    const detail = (list, noun) => list.length === 1
+      ? `1 ${noun} (${list[0]})`
+      : `${list.length} ${noun}s (${list.slice(0, 3).join(', ')}${list.length > 3 ? ', …' : ''})`
+    const parts = []
+    if (usage.calls?.length) parts.push(detail(usage.calls, 'service call'))
+    if (usage.quotes?.length) parts.push(detail(usage.quotes, 'quote'))
+    return `${label} is still on ${parts.join(' and ')}. Delete those records first, or keep this one.`
+  }
+
   async function handleCustomers(request) {
     const store = await db()
     if (request.method === 'GET') {
@@ -350,9 +366,10 @@ export function createApi(options = {}) {
     const payload = await body(request)
     try {
       if (payload?.action === 'delete') {
-        const removed = store.deleteCustomer(payload.id)
-        if (!removed) return json({ error: 'No such customer.' }, 404)
-        return json({ ok: true, removed })
+        const result = store.deleteCustomer(payload.id)
+        if (!result?.usage) return json({ error: 'No such customer.' }, 404)
+        if (!result.removed) return json({ error: inUseMessage(result.usage), code: 'in_use', usage: result.usage }, 409)
+        return json({ ok: true, removed: result.removed, contacts: result.usage.contacts })
       }
       if (payload?.action === 'update') {
         const updated = store.updateCustomer(payload.id, payload.customer ?? {})
@@ -375,8 +392,10 @@ export function createApi(options = {}) {
     const payload = await body(request)
     try {
       if (payload?.action === 'delete') {
-        if (!store.deleteContact(payload.id)) return json({ error: 'No such contact.' }, 404)
-        return json({ ok: true, removed: true })
+        const result = store.deleteContact(payload.id)
+        if (!result?.usage) return json({ error: 'No such contact.' }, 404)
+        if (!result.removed) return json({ error: inUseMessage(result.usage), code: 'in_use', usage: result.usage }, 409)
+        return json({ ok: true, removed: result.removed })
       }
       if (payload?.action === 'update') {
         const updated = store.updateContact(payload.id, payload.contact ?? {})

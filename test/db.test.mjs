@@ -91,3 +91,48 @@ test('a document group lists the Word file before the PDF made from it', async t
   assert.deepEqual(db.call('SC-2026-008').files.map(g => g.base), ['SC-2026-008-second', 'SC-2026-008-service-report'])
   db.close()
 })
+test('a customer that a quote still names cannot be deleted', async t => {
+  const file = await tempDb(t)
+  const db = openDb(file)
+  const customer = db.createCustomer({ name: 'Example Automation' })
+  db.saveQuote({ id: 'FC-Q-2026-001', customer: 'Example Automation' })
+
+  const refused = db.deleteCustomer(customer.id)
+  assert.equal(refused.removed, null)
+  assert.deepEqual(refused.usage.quotes, ['FC-Q-2026-001'])
+  assert.ok(db.customer(customer.id), 'the row is still there')
+  db.close()
+})
+
+test('a customer nothing points at goes, and its contacts go with it', async t => {
+  const file = await tempDb(t)
+  const db = openDb(file)
+  const customer = db.createCustomer({ name: 'Nobody Ltd' })
+  const contact = db.createContact({ customerId: customer.id, name: 'Sam Reed' })
+
+  const done = db.deleteCustomer(customer.id)
+  assert.equal(done.removed.name, 'Nobody Ltd')
+  assert.equal(db.customer(customer.id), null)
+  assert.deepEqual(db.contacts(customer.id), [])
+
+  // Both rows are tombstones for the exchange: a delete has to travel too.
+  const customers = db.syncChanges('customers', '1970-01-01T00:00:00.000Z')
+  const contacts = db.syncChanges('contacts', '1970-01-01T00:00:00.000Z')
+  assert.ok(customers.some(row => row.id === customer.id && row.deleted))
+  assert.ok(contacts.some(row => row.id === contact.id && row.deleted))
+  db.close()
+})
+
+test('a contact that a call still names cannot be deleted', async t => {
+  const file = await tempDb(t)
+  const db = openDb(file)
+  const customer = db.createCustomer({ name: 'Example Automation' })
+  const contact = db.createContact({ customerId: customer.id, name: 'Alex Sample' })
+  db.saveCall({ id: 'SC-2026-008', customer: 'Example Automation', contact: 'Alex Sample' })
+
+  const refused = db.deleteContact(contact.id)
+  assert.equal(refused.removed, null)
+  assert.deepEqual(refused.usage.calls, ['SC-2026-008'])
+  assert.equal(db.contacts(customer.id).length, 1)
+  db.close()
+})

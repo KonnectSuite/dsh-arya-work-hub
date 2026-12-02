@@ -8,6 +8,16 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 Nothing yet.
 
+## [0.2.0] — 2026-12-02
+
+### Added
+
+- **A customer or a contact can be deleted**, from the customer pane and from the contact row. Both ask first, and both refuse while a record still names the row: a customer that a quote or a service call carries answers with the numbers (`Example Automation is still on 1 quote (FC-Q-2026-001). Delete those records first, or keep this one.`), and a contact that a call or quote names answers the same way. A customer with no records goes, and its contacts go with it in one step. A delete travels to the shared server as a tombstone, so the other workstations drop the row too.
+
+### Changed
+
+- The customer pane clears its selection after a delete instead of leaving a row on screen that no longer exists.
+
 ## [0.1.1] — 2026-12-02
 
 ### Fixed

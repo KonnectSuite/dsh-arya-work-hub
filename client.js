@@ -198,6 +198,13 @@ window.__ModuleLoader__.load({
       'customers.quotes': 'Quotes',
       'customers.empty': 'No customers yet. One is created the first time you type a name on a record.',
       'customers.select': 'Pick a customer on the left.',
+      'customers.delete': 'Delete customer',
+      'customers.deleteTitle': 'Delete {name}?',
+      'customers.deleteBody': 'The customer and its {contacts} contact(s) are removed here and on every workstation. This cannot be undone from the hub.',
+      'customers.deleteInUse': 'Still named on {calls} call(s) and {quotes} quote(s). A customer that records still name cannot be deleted — remove those records first.',
+      'customers.contactDeleteTitle': 'Delete {name}?',
+      'customers.contactDeleteBody': 'The contact is removed from this customer, here and on every workstation.',
+      'customers.contactDeleteBlocked': 'A call or a quote still names this contact.',
 
       'lists.title': 'Lists',
       'lists.hint': 'These are the choices the forms offer. Renaming one updates every record that used it.',
@@ -1685,12 +1692,25 @@ window.__ModuleLoader__.load({
                 h('b', null, customer.name),
                 h('span', null, [customer.shortName, countOf(customer.callCount ?? 0, 'call')].filter(Boolean).join(' · ')))))))
             : h(Empty, null, t('customers.empty'))),
-          current ? h(CustomerDetail, { customer: current, toast, save, bump }) : h(Empty, null, t('customers.select'))))
+          current ? h(CustomerDetail, {
+            customer: current,
+            toast,
+            save,
+            bump,
+            // The customer is gone: clear the selection and reload the list,
+            // so the pane does not keep a dead row on screen.
+            onDeleted: () => { setSelected(null); bump() }
+          }) : h(Empty, null, t('customers.select'))))
     }
 
-    function CustomerDetail({ customer, toast, save, bump }) {
+    function CustomerDetail({ customer, toast, save, bump, onDeleted }) {
       const [contacts, setContacts] = useState([])
       const [draft, setDraft] = useState({ name: '', role: '', email: '', phone: '' })
+      // One confirmation dialog at a time: the customer, or one of its
+      // contacts. The Host refuses when a record still names the row — this
+      // only asks first, so the refusal is a sentence rather than a surprise.
+      const [pending, setPending] = useState(null)
+      const [busy, setBusy] = useState(false)
 
       const loadContacts = useCallback(async () => {
         try {
@@ -1715,21 +1735,64 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const remove = async id => {
+      const remove = async contact => {
+        setBusy(true)
         try {
-          await api(ROUTES.contacts, { method: 'POST', body: { action: 'delete', id } })
+          await api(ROUTES.contacts, { method: 'POST', body: { action: 'delete', id: contact.id } })
+          setPending(null)
           await loadContacts()
           bump()
+          toast.push({ title: t('common.deleted', { id: contact.name }) })
         } catch (caught) {
-          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+          setPending(null)
+          toast.push({ tone: 'error', title: t('customers.contactDeleteBlocked'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const removeCustomer = async () => {
+        setBusy(true)
+        try {
+          await api(ROUTES.customers, { method: 'POST', body: { action: 'delete', id: customer.id } })
+          setPending(null)
+          onDeleted?.()
+          toast.push({ title: t('common.deleted', { id: customer.name }) })
+        } catch (caught) {
+          setPending(null)
+          toast.push({ tone: 'error', title: t('customers.delete'), description: caught.message })
+        } finally {
+          setBusy(false)
         }
       }
 
       const set = (key, value) => save(customer.id, { ...customer, [key]: value })
+      const used = (customer.callCount ?? 0) + (customer.quoteCount ?? 0)
 
       return h('div', null,
+        pending?.kind === 'customer' ? h(Dialog, {
+          title: fill(t('customers.deleteTitle'), { name: customer.name }),
+          onClose: () => setPending(null),
+          footer: [
+            h(Button, { key: 'cancel', kind: 'ghost', onClick: () => setPending(null) }, t('common.cancel')),
+            h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: removeCustomer }, t('customers.delete'))
+          ]
+        },
+          h('p', null, fill(t('customers.deleteBody'), { contacts: String(contacts.length) })),
+          used ? h('p', { className: 'fc-hint' }, fill(t('customers.deleteInUse'), {
+            calls: String(customer.callCount ?? 0), quotes: String(customer.quoteCount ?? 0)
+          })) : null) : null,
+        pending?.kind === 'contact' ? h(Dialog, {
+          title: fill(t('customers.contactDeleteTitle'), { name: pending.contact.name }),
+          onClose: () => setPending(null),
+          footer: [
+            h(Button, { key: 'cancel', kind: 'ghost', onClick: () => setPending(null) }, t('common.cancel')),
+            h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: () => remove(pending.contact) }, t('common.delete'))
+          ]
+        }, h('p', null, t('customers.contactDeleteBody'))) : null,
         h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, customer.name)),
+          h('header', null, h('h3', null, customer.name), h('span', { className: 'fc-spacer' }),
+            h(Button, { kind: 'ghost', icon: 'trash', onClick: () => setPending({ kind: 'customer' }) }, t('customers.delete'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('customers.name') }, h(TextInput, { value: customer.name, onChange: value => set('name', value) })),
             h(Field, { label: t('customers.shortName') }, h(TextInput, { value: customer.shortName, onChange: value => set('shortName', value) })),
@@ -1752,7 +1815,7 @@ window.__ModuleLoader__.load({
               h('td', null, contact.role),
               h('td', null, contact.email),
               h('td', null, contact.phone),
-              h('td', null, h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => remove(contact.id) }))))))
+              h('td', null, h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => setPending({ kind: 'contact', contact }) }))))))
             : h('p', { className: 'fc-hint' }, t('common.empty')),
           h('div', { className: 'fc-fields', style: { marginTop: '8px' } },
             h(Field, { label: t('customers.contactName') }, h(TextInput, { value: draft.name, onChange: value => setDraft(current => ({ ...current, name: value })) })),

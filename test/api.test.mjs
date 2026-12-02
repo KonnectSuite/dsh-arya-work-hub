@@ -936,3 +936,26 @@ test('the Setup tab is told how to group its fields', async () => {
   assert.ok(payload.settingsFields.every(field => payload.settingGroups.some(group => group.id === field.group)),
     'every field belongs to a section the renderer draws')
 })
+test('a customer a quote still names cannot be deleted, and a free one goes', async () => {
+  const { api } = await makeApi()
+  const quote = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'quote',
+    record: { id: 'FC-Q-2026-001', customer: 'Example Packaging Co.' }
+  })))
+  assert.ok(quote.record.customerId, 'the quote is linked to the customer row')
+
+  const list = await jsonOf(await api.invoke(ROUTES.customers, get(ROUTES.customers)))
+  const used = list.customers.find(entry => entry.name === 'Example Packaging Co.')
+
+  const refused = await api.invoke(ROUTES.customers, post(ROUTES.customers, { action: 'delete', id: used.id }))
+  assert.equal(refused.status, 409)
+  const body = await jsonOf(refused)
+  assert.equal(body.code, 'in_use')
+  assert.match(body.error, /FC-Q-2026-001/, 'the answer names the record that blocks it')
+
+  const created = await jsonOf(await api.invoke(ROUTES.customers, post(ROUTES.customers, { customer: { name: 'Nobody Ltd' } })))
+  const gone = await api.invoke(ROUTES.customers, post(ROUTES.customers, { action: 'delete', id: created.customer.id }))
+  assert.equal(gone.status, 200)
+  const after = await jsonOf(await api.invoke(ROUTES.customers, get(ROUTES.customers)))
+  assert.equal(after.customers.some(entry => entry.name === 'Nobody Ltd'), false)
+})
