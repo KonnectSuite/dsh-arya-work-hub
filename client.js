@@ -200,8 +200,10 @@ window.__ModuleLoader__.load({
       'customers.select': 'Pick a customer on the left.',
       'customers.delete': 'Delete customer',
       'customers.deleteTitle': 'Delete {name}?',
-      'customers.deleteBody': 'The customer and its {contacts} contact(s) are removed here and on every workstation. This cannot be undone from the hub.',
-      'customers.deleteInUse': 'Still named on {calls} call(s) and {quotes} quote(s). A customer that records still name cannot be deleted — remove those records first.',
+      'customers.deleteBody': 'The customer is removed here and on every workstation. This cannot be undone from the hub.',
+    'customers.deleteOneContact': 'Its one contact goes with it.',
+    'customers.deleteContacts': 'Its {count} contacts go with it.',
+      'customers.deleteInUse': 'Still named on {records}. A record that still names this customer keeps it here — clear those records first.',
       'customers.contactDeleteTitle': 'Delete {name}?',
       'customers.contactDeleteBody': 'The contact is removed from this customer, here and on every workstation.',
       'customers.contactDeleteBlocked': 'A call or a quote still names this contact.',
@@ -1768,6 +1770,12 @@ window.__ModuleLoader__.load({
 
       const set = (key, value) => save(customer.id, { ...customer, [key]: value })
       const used = (customer.callCount ?? 0) + (customer.quoteCount ?? 0)
+      // "1 quote and 2 service calls", never "1 quote(s)".
+      const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+      const blocked = [
+        customer.callCount ? plural(customer.callCount, 'service call', 'service calls') : null,
+        customer.quoteCount ? plural(customer.quoteCount, 'quote', 'quotes') : null
+      ].filter(Boolean).join(' and ')
 
       return h('div', null,
         pending?.kind === 'customer' ? h(Dialog, {
@@ -1778,10 +1786,11 @@ window.__ModuleLoader__.load({
             h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: removeCustomer }, t('customers.delete'))
           ]
         },
-          h('p', null, fill(t('customers.deleteBody'), { contacts: String(contacts.length) })),
-          used ? h('p', { className: 'fc-hint' }, fill(t('customers.deleteInUse'), {
-            calls: String(customer.callCount ?? 0), quotes: String(customer.quoteCount ?? 0)
-          })) : null) : null,
+          h('p', null, t('customers.deleteBody')),
+          contacts.length === 1 ? h('p', null, t('customers.deleteOneContact'))
+            : contacts.length > 1 ? h('p', null, fill(t('customers.deleteContacts'), { count: String(contacts.length) }))
+              : null,
+          used ? h('p', { className: 'fc-hint' }, fill(t('customers.deleteInUse'), { records: blocked })) : null) : null,
         pending?.kind === 'contact' ? h(Dialog, {
           title: fill(t('customers.contactDeleteTitle'), { name: pending.contact.name }),
           onClose: () => setPending(null),
