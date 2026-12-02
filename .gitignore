@@ -29,7 +29,12 @@ coverage/
 *.lcov
 
 # --- screenshots taken while checking the UI --------------------------------
+# A screenshot of a working machine carries that user's name in the technician
+# field and their account paths in Setup, so documentation images are captured
+# on a clean profile and only then committed. Until one exists the docs carry a
+# `> Placeholder:` line instead of a broken image.
 .shots/
+docs/assets/
 
 # --- logs -------------------------------------------------------------------
 *.log

@@ -8,6 +8,21 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 Nothing yet.
 
+## [0.1.0] — 2026-12-02
+
+First public release.
+
+A work hub for a systems integrator, as one entry in the DeepSeek Harness / AryaCode sidebar: a service call from the phone call to the finished report, and a project quote from a scope conversation to a Word draft. Records live in SQLite on the workstation and can be shared between workstations through the shop's own database — no cloud service, no tunnel, and the shop keeps working when the server does not.
+
+- **Service calls.** Intake notes from the call, job details, a per-call timer whose categories follow the shop's billable rules on site, field notes, AI polish into the five report sections, then the service report as Word and PDF from a template you can edit.
+- **Quotes.** Customer name and a project summary become a drafted quote in the register of the house examples — title, technology, licensing, scope, activities, both responsibility lists, assumptions and delivery prose — then filled into `Project Quote Template.docx`. No prices: the quote is internal work, the invoice is not.
+- **Customers, contacts, documents and lists.** Every name typed on a record links to a customer row with its history; generated documents are listed on the record and open in the page; service types, quote types and time categories are rows you can add to, rename and delete.
+- **Setup that tells the truth.** A dependency table with installed / missing / broken / outdated rows and the buttons that can actually fix them, a real settings form, and a team database (SQL Server or PostgreSQL on the LAN) with *Test connection*, the server's databases and schemas as choices, and **Sync now**.
+- **Store-and-forward sync.** Each save goes to the local database first and travels to the shared one when it answers; last-writer-wins on `updated_at`, deletes as tombstones, documents stay on the machine that wrote them.
+- Tests (`node --test`) drive the HTTP handlers and the sync engine with no Harness runtime and no database; the Word filler runs for real against the shipped templates. MIT licence.
+
+Earlier builds were numbered 1.0.0–1.2.0 while this was a private tool; that numbering is kept below for the record, and the public line starts here at 0.1.0.
+
 ## [1.2.0] — 2026-12-02
 
 ### Added

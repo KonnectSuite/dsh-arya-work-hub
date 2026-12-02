@@ -50,7 +50,7 @@ Templates are user property, not build artifacts. Never add code that assumes pa
 
 ## Documentation
 
-- Docs use `docs/assets/` for images. Add the image file with the same commit that references it — `test/docs.test.mjs` fails if a markdown file points at an asset that doesn't exist.
+- Docs use `docs/assets/` for images, which is git-ignored until someone captures one on a clean profile: a screenshot of a working machine carries that user's name in the technician field and their account paths in Setup. Add the image file with the same commit that references it — `test/docs.test.mjs` fails if a markdown file points at an asset that doesn't exist.
 - Until a screenshot exists, write a blockquote placeholder naming the file, the exact UI state, and the markdown to use. Never ship a broken image reference.
 - Screenshots: capture from a fresh session so nothing needs redacting, at 1:1 device pixel ratio, crop rather than resize.
 

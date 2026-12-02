@@ -1,38 +1,21 @@
-FrommConnect Hub — internal use licence
+MIT License
 
-Copyright (c) 2026 FrommConnect. All rights reserved.
+Copyright (c) 2026 FrommConnect
 
-This repository contains FrommConnect business logic, customer-facing wording
-and template material. It is shared so that FrommConnect staff can install and
-use the plugin inside DeepSeek Harness / AryaCode.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-You may:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-  * clone, install and run the plugin on machines you use for FrommConnect work;
-  * modify it for internal use by FrommConnect or its subsidiaries;
-  * share it with other FrommConnect staff.
-
-You may not:
-
-  * publish, sublicense, sell or distribute this software outside FrommConnect;
-  * remove these terms or the copyright notice from copies;
-  * use the FrommConnect name, the bundled templates, or any generated wording
-    for another company or for your own commercial offering.
-
-Customer material is not licensed here. Real customer documents are never
-committed to this repository: the blank templates under `templates/` are the
-only document material that ships, and `docs/reference/` is git-ignored.
-
-This software is provided "as is", without warranty of any kind, express or
-implied, including but not limited to the warranties of merchantability,
-fitness for a particular purpose and noninfringement. In no event shall the
-authors or copyright holders be liable for any claim, damages or other
-liability, whether in an action of contract, tort or otherwise, arising from,
-out of or in connection with this software or the use or other dealings in it.
-
-Generated quotes are drafts. A quote must be reviewed and priced by an
-authorised person before it is sent to a customer; the plugin deliberately
-produces no prices.
-
-To switch this repository to an open-source licence, replace this file and
-update the `license` field in package.json.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

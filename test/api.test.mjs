@@ -496,7 +496,7 @@ test('the time export writes one CSV row per timer entry and honours the date wi
   assert.match(all.csv, /,yes,1.5,/)
 
   // The file on disk starts with a UTF-8 BOM so Excel reads the em dash in
-  // "Labor — on site" instead of showing "Labor Ã¢â‚¬â€ on site".
+  // "Labor — on site" instead of showing two stray characters.
   const written = await fs.readFile(all.out)
   assert.deepEqual([...written.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'CSV is written with a BOM')
   assert.match(written.toString('utf8').slice(1), /Labor — on site/)

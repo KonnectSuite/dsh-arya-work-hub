@@ -419,9 +419,8 @@ def path_of(rings: list[list[tuple[float, float]]], scale: float) -> str:
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     candidates = [
+        *(Path(arg) for arg in sys.argv[1:]),
         root / "branding" / "logo-mark.png",
-        root / "branding" / "logo-source.png",
-        Path(r"C:\Users\KNPhu\AppData\Local\Temp\fc-connectops\ConnectOps-main\ConnectBranding\logo-source.png"),
         root / "branding" / "logo.png",
     ]
     source = next((path for path in candidates if path.exists()), None)

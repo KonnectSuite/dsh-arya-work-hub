@@ -36,9 +36,11 @@ Field notes get written on a ladder and typed up twice — once into the report,
 2. Use either spec form:
 
 ```
-github:KonnectSuite/dsh-arya-frommconnect-hub
-github:KonnectSuite/dsh-arya-frommconnect-hub#v1.1.0
+github:KonnectSuite/dsh-arya-work-hub
+github:KonnectSuite/dsh-arya-work-hub#v1.2.0
 ```
+
+The bare form follows `main` and needs a reinstall to change; the tagged form is what a shop floor should run, because "the version that worked yesterday" stays installable.
 
 3. Make sure the package name is also listed in `dsh.profile.bundles` in that manifest — a dependency that is not in the bundle list is installed but never loaded. The plugin's id is `@aryacode/dsh-arya-frommconnect-hub`.
 4. Restart AryaCode. The `FrommConnect` entry appears in the left sidebar.
@@ -48,7 +50,7 @@ A git install is a normal `pnpm` dependency of the profile: it needs `git` on th
 ### From a local checkout (development)
 
 ```powershell
-git clone https://github.com/KonnectSuite/dsh-arya-frommconnect-hub.git
+git clone https://github.com/KonnectSuite/dsh-arya-work-hub.git
 cd dsh-arya-frommconnect-hub
 npm run check && npm test
 ```
@@ -77,9 +79,9 @@ The Setup section lists all of these with what it found. If a row is red, the pl
 4. **Polish notes**. The five sections appear below, editable — change any word.
 5. **Create service report**. The output links appear; the file is also in your output folder (default `~/.dsh-frommconnect/output`).
 
-![Service call editor](docs/assets/service-call-editor.png)
+> Placeholder: `docs/assets/service-call-editor.png` — captured on a clean profile, because a screenshot from a working machine carries that user's name in the technician field.
 
-![Report draft and output](docs/assets/service-report-output.png)
+> Placeholder: `docs/assets/service-report-output.png` — the report draft and the two output files.
 
 ### Quote
 
@@ -88,13 +90,13 @@ The Setup section lists all of these with what it found. If a row is red, the pl
 3. Fix anything the model guessed, add or remove activity lines.
 4. **Create quote document** → Word draft in the output folder.
 
-![Quote editor](docs/assets/quote-editor.png)
+> Placeholder: `docs/assets/quote-editor.png` — a drafted quote with its editable fields.
 
 ### Setup
 
 The Setup section is the first thing to look at on a new machine. It shows each dependency, what it found, and the exact command an install would run.
 
-![Setup dependencies](docs/assets/setup-dependencies.png)
+> Placeholder: `docs/assets/setup-dependencies.png` — captured on a clean profile; the real one shows that machine's paths.
 
 If you set **Python interpreter** deliberately and that interpreter cannot start, the row says `broken` and names both the path you set and the one being used instead. The plugin keeps working on a detected interpreter; it just refuses to hide the misconfiguration.
 
@@ -151,12 +153,14 @@ No build step, no TypeScript, no bundler. `index.js` is the Host half, `client.j
 
 ## Distribution
 
-No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v1.1.0`) so an update is a decision, not a surprise.
+No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v0.1.0`) so an update is a decision, not a surprise. `npm pack` also produces a `.tgz` for a machine that cannot reach the repository by git.
 
 ## Versioning
 
 Semantic versioning. The public contract is: the plugin package name, the cordis row id (`frommconnect-hub`), the sidebar id (`frommconnect`), the settings keys, the template placeholder labels, and the record shapes served by the API. Breaking any of those is a major.
 
+The repository is named for where this is going — a general work hub — while the package keeps its original name so installs already on a machine keep working. The FrommConnect wording in the interface is this instance's branding, not a requirement of the code: the customer, service-type and quote-type lists are data, and the document templates are files you can replace.
+
 ## Licence
 
-Internal use — see [LICENSE.txt](LICENSE.txt). `docs/reference/` holds real customer documents and is git-ignored; only blank templates ship.
+MIT — see [LICENSE.txt](LICENSE.txt). Use it, change it, rebrand it. `docs/reference/` holds real customer documents and is git-ignored; only blank templates ship.

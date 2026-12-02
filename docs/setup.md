@@ -9,7 +9,7 @@ AryaCode keeps its plugins in a profile at `~/.aryacode/profiles/desktop/`. The 
 **From GitHub** — Plugins → Install from source, then:
 
 ```
-github:KonnectSuite/dsh-arya-frommconnect-hub#v1.0.0
+github:KonnectSuite/dsh-arya-work-hub#v0.1.0
 ```
 
 Or by hand in `~/.aryacode/profiles/desktop/package.json`:
@@ -17,7 +17,7 @@ Or by hand in `~/.aryacode/profiles/desktop/package.json`:
 ```json
 {
   "dependencies": {
-    "@aryacode/dsh-arya-frommconnect-hub": "github:KonnectSuite/dsh-arya-frommconnect-hub#v1.0.0"
+    "@aryacode/dsh-arya-frommconnect-hub": "github:KonnectSuite/dsh-arya-work-hub#v0.1.0"
   },
   "dsh": {
     "profile": {
@@ -35,7 +35,7 @@ Then run `pnpm install` in that folder (or let AryaCode do it) and restart. **Bo
 
 Sidebar → **FrommConnect** → **Setup** (the last section of the page). This is the screen that answers "is this machine ready?" without opening a terminal.
 
-![Setup dependencies](assets/setup-dependencies.png)
+> Placeholder: `assets/setup-dependencies.png` — capture on a clean profile; a real one shows that machine's Python path and folders.
 
 | Row | What it means when it's not green | Can the plugin fix it? |
 | --- | --- | --- |

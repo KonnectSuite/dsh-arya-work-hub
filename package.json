@@ -1,18 +1,18 @@
 {
   "name": "@aryacode/dsh-arya-frommconnect-hub",
-  "version": "1.2.0",
-  "description": "FrommConnect Hub â€” one sidebar entry in DeepSeek Harness / AryaCode for field service calls (time, notes, AI polish, service report PDF) and internal project quote drafts from a Word template.",
+  "version": "0.1.0",
+  "description": "FrommConnect Hub — one sidebar entry in DeepSeek Harness / AryaCode for field service calls (time, notes, AI polish, service report PDF) and internal project quote drafts from a Word template.",
   "type": "module",
   "private": false,
-  "license": "SEE LICENSE IN LICENSE.txt",
+  "license": "MIT",
   "author": "FrommConnect",
-  "homepage": "https://github.com/KonnectSuite/dsh-arya-frommconnect-hub#readme",
+  "homepage": "https://github.com/KonnectSuite/dsh-arya-work-hub#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KonnectSuite/dsh-arya-frommconnect-hub.git"
+    "url": "git+https://github.com/KonnectSuite/dsh-arya-work-hub.git"
   },
   "bugs": {
-    "url": "https://github.com/KonnectSuite/dsh-arya-frommconnect-hub/issues"
+    "url": "https://github.com/KonnectSuite/dsh-arya-work-hub/issues"
   },
   "keywords": [
     "dsh",
@@ -49,8 +49,7 @@
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "LICENSE.txt",
-    "docs/*.md",
-    "docs/assets/*.png"
+    "docs/*.md"
   ],
   "engines": {
     "node": ">=22.5",

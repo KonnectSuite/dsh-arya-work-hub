@@ -48,15 +48,15 @@ test('a push only overwrites a server row that is older, and quotes stay escaped
     payload: { id: 'SC-2026-014', customer: "O'Brien Automation", time: [{ note: 'ran the line' }] }
   }
 
-  const mssql = upsertSql('sqlserver', 'dbo', 'calls', row, 'DESKTOP-N9UEQO4')
+  const mssql = upsertSql('sqlserver', 'dbo', 'calls', row, 'SHOP-PC1')
   assert.match(mssql, /MERGE \[dbo\]\.\[fc_calls\] AS t/)
   assert.match(mssql, /WHEN MATCHED AND t\.updated_at <= s\.updated_at THEN/)
   assert.match(mssql, /WHEN NOT MATCHED THEN/)
   // One apostrophe in the payload must arrive as two, or the statement ends early.
   assert.ok(mssql.includes("O''Brien Automation"), 'the apostrophe was not doubled')
-  assert.ok(mssql.includes("'DESKTOP-N9UEQO4'"), 'the device name was not recorded')
+  assert.ok(mssql.includes("'SHOP-PC1'"), 'the device name was not recorded')
 
-  const pg = upsertSql('postgres', 'public', 'calls', row, 'desktop-n9ueqo4')
+  const pg = upsertSql('postgres', 'public', 'calls', row, 'shop-pc1')
   assert.match(pg, /INSERT INTO "public"\."fc_calls"/)
   assert.match(pg, /ON CONFLICT \(id\) DO UPDATE/)
   assert.match(pg, /WHERE "public"\."fc_calls"\.updated_at <= EXCLUDED\.updated_at/)

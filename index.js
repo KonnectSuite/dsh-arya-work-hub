@@ -1019,7 +1019,7 @@ export function createApi(options = {}) {
     await fs.mkdir(current.outputDir, { recursive: true })
     // The byte-order mark is deliberate. Excel on Windows opens a .csv that has no
     // BOM as the system ANSI codepage, so a category like "Labor — on site" arrives
-    // as "Labor â€” on site". A BOM makes Excel read the file as UTF-8. The alternative
+    // in a cell as two stray characters. A BOM makes Excel read the file as UTF-8. The alternative
     // (ASCII-only labels) would lose the en/em dashes the rest of the plugin uses.
     await fs.writeFile(out, `\uFEFF${csv}\n`, 'utf8')
     return json({ ok: true, out, rows: rows.length - 1, csv })
