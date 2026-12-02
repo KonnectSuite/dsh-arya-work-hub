@@ -112,6 +112,18 @@ Two things worth knowing:
 - **Encryption** defaults to *Yes*. Turn it off only for a server on your own LAN with a self-signed certificate; that is what the *No* option is for, and the row under the button says so when it is the problem.
 - **No drivers are installed.** The plugin calls `sqlcmd` or `psql`, which are already on a machine that administers that database. If the tool is missing the test says so instead of failing quietly.
 
+### PostgreSQL on another machine
+
+The plugin needs `psql` on **each workstation** — it is the program that talks to the server. Windows has no package manager that reliably has it, so the plainest route is the PostgreSQL binaries zip:
+
+1. Download `postgresql-17.x-windows-x64-binaries.zip` from [enterprisedb.com/download-postgresql-binaries](https://www.enterprisedb.com/download-postgresql-binaries) (about 370 MB; no installer, no service).
+2. Unzip it and copy the `pgsql\bin` and `pgsql\lib` folders into `%USERPROFILE%\.dsh-frommconnect\tools\psql\`. You end up with `…\tools\psql\bin\psql.exe`.
+3. Nothing else: the Setup tab looks beside the data folder first, then at **Database client** under *Folders*, then on `PATH`. The dependency table says which of those answered.
+
+Where the server is in your Tailscale network, use its `100.x` address in **Server**; wherever it is on the shop Wi-Fi, use the `10.x` or `192.168.x` address. Port blank means 5432. The server must allow that address in `pg_hba.conf` and its firewall — the two things that produce "connection timed out" when everything else is right.
+
+With a password-protected server (the normal case), type the password in the **Password** field before *Test connection*; nothing can be guessed. *Remember password* stores it in this computer's credential store for the sync timer, which cannot type.
+
 **This section configures the connection; the exchange is described in [sync.md](sync.md).** In *Shared server* mode with sync on, every record is still written to this computer's `hub.sqlite` first, and the hub exchanges records with the server when it answers. Turn sync off, or leave the mode at *Local*, and nothing leaves this machine. The value of the test is that the connection is proven before any work depends on it.
 
 **After a successful test the fields become choices.** *Server* offers the SQL Server instances installed on this computer, *Database* offers everything the account can see, and *Schema* offers the schemas inside the chosen database. They stay typeable on purpose: a database you have not created yet still has to be nameable, and the shop server is usually on another machine. If the database name is wrong, the test says so and still fills the database list, so the fix is one pick away. *List databases* re-reads the same lists without changing the test result.

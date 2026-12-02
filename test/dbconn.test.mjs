@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
-  DRIVERS, MODES, SECRET_REF, catalog, explain, firstSentence, isUserSchema, listLocalServers,
-  parseRegServers, postgresArgs, profileFromSettings, schemaQueryFor, serverSpec, sqlserverArgs
+  DRIVERS, MODES, SECRET_REF, catalog, clientLocation, explain, firstSentence, isUserSchema, listLocalServers,
+  parseRegServers, postgresArgs, profileFromSettings, resolveClient, schemaQueryFor, serverSpec, sqlserverArgs
 } from '../lib/dbconn.js'
 import { normalizeSettings } from '../lib/settings.js'
 
@@ -108,6 +111,9 @@ test('a failed connection is explained in one sentence, in terms the operator ca
   assert.match(said('A network-related or instance-specific error'), /not reachable/i)
   assert.match(said('could not translate host name "shop-pg"'), /does not resolve/i)
   assert.match(said('connection refused'), /nothing is listening/i)
+  // PostgreSQL says this when PGPASSWORD was never set: the fix is the field on
+  // this form, not the server.
+  assert.match(said('psql: error: connection to server at "100.106.146.52", port 5432 failed: fe_sendauth: no password supplied'), /asks for a password/i)
   assert.equal(said('something new and unheard of'), '', 'unknown errors are shown as they are, not guessed at')
 })
 test('the schema list asks the right catalogue and keeps only schemas a shop would use', () => {
@@ -145,4 +151,36 @@ test('asking for the catalog without a server says so instead of returning nonse
   assert.deepEqual(result.databases, [])
   assert.deepEqual(result.schemas, [])
   assert.ok(Array.isArray(result.servers), 'the local instance list is still useful before a server is named')
+})
+// ------------------------------------------------------------ client lookup
+
+test('the client tool is looked for beside the data folder, then wherever the operator pointed', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-client-'))
+  try {
+    const bundled = path.join(home, 'tools', 'psql', 'bin')
+    fs.mkdirSync(bundled, { recursive: true })
+    fs.writeFileSync(path.join(bundled, 'psql.exe'), '')
+    const withBundle = profileFromSettings(normalizeSettings({ dbMode: 'server', dbDriver: 'postgres', dbServer: '100.106.146.52', dbName: 'appdb', dataDir: path.join(home, 'data') }, { home }))
+    assert.equal(clientLocation(withBundle).source, 'tools folder')
+    assert.ok(clientLocation(withBundle).command.endsWith(path.join('psql', 'bin', 'psql.exe')))
+    assert.equal(resolveClient(withBundle), clientLocation(withBundle).command)
+
+    // An explicit folder wins over the bundled copy.
+    const own = path.join(home, 'pg', 'bin')
+    fs.mkdirSync(own, { recursive: true })
+    fs.writeFileSync(path.join(own, 'psql.exe'), '')
+    const named = { ...withBundle, clientPath: path.join(home, 'pg') }
+    assert.equal(clientLocation(named).source, 'configured')
+    assert.equal(resolveClient(named), path.join(own, 'psql.exe'))
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a machine with no client says so by name instead of a path', () => {
+  const bare = profileFromSettings(normalizeSettings({ dbMode: 'server', dbDriver: 'postgres', dbServer: 'db1', dataDir: path.join(os.tmpdir(), 'no-such-fc-data') }, { home: os.tmpdir() }))
+  const where = clientLocation(bare)
+  assert.equal(where.found, false)
+  assert.equal(where.command, 'psql')
+  assert.equal(resolveClient(bare), 'psql')
 })

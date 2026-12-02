@@ -21,7 +21,7 @@ import { AiError, jsonCompletion, resolveRoute, streamText } from './lib/ai.js'
 import { openDb, kindDir } from './lib/db.js'
 import { buildDependencyReport } from './lib/deps.js'
 import { DocxError, fill as fillDocx, outline as outlineDocx, runScript, toPdf } from './lib/docx.js'
-import { SECRET_REF, catalog, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
+import { SECRET_REF, catalog, clientLocation, driverInfo, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
@@ -1094,11 +1094,17 @@ export function createApi(options = {}) {
     const selection = options.agentDefaultModel?.currentSelection?.() ?? {}
     const route = resolveRoute({ settings: current, selection })
 
+    const targetProfile = profileFromSettings(current)
+    const database = targetProfile
+      ? { shared: true, driver: targetProfile.driver, client: targetProfile.client, location: clientLocation(targetProfile) }
+      : { shared: false, client: driverInfo(current.dbDriver).client }
+
     const report = buildDependencyReport({
       features: { ...features(), providers: providerCount, model: route ? `${route.provider}/${route.model}` : '' },
       python: probed,
       templates,
       dirs,
+      database,
       git: await runtime.probeGit()
     })
     return json({ ok: true, ...report, settingsFields: SETTING_FIELDS, settingGroups: SETTING_GROUPS, settings: current })

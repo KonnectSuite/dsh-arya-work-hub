@@ -175,3 +175,23 @@ test('a configured interpreter that cannot start is reported even when a fallbac
   assert.equal(rowById(report, 'python-docx').state, 'ok')
   assert.deepEqual(report.summary.attentionIds, ['python'])
 })
+
+test('the database client is only a problem when records are shared', () => {
+  const local = buildDependencyReport({ ...ALL_GOOD, database: { shared: false, client: 'psql' } })
+  assert.equal(rowById(local, 'dbclient').state, 'ok')
+  assert.match(rowById(local, 'dbclient').detail, /Not needed/)
+
+  const missing = buildDependencyReport({
+    ...ALL_GOOD,
+    database: { shared: true, driver: 'postgres', client: 'psql', location: { found: false, looked: ['C:\\x\\psql\\bin\\psql.exe'] } }
+  })
+  assert.equal(rowById(missing, 'dbclient').state, 'missing')
+  assert.match(rowById(missing, 'dbclient').detail, /psql is not installed/)
+
+  const found = buildDependencyReport({
+    ...ALL_GOOD,
+    database: { shared: true, driver: 'postgres', client: 'psql', location: { found: true, command: 'C:\\tools\\psql\\bin\\psql.exe' } }
+  })
+  assert.equal(rowById(found, 'dbclient').state, 'ok')
+  assert.match(rowById(found, 'dbclient').detail, /psql\.exe/)
+})
