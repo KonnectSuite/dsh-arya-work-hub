@@ -464,10 +464,15 @@ export function createApi(options = {}) {
    */
   async function runExchange(settingsNow, password = '') {
     lastAttempt = Date.now()
+    const profile = profileFromSettings(settingsNow)
+    if (!profile) {
+      lastExchange = { ok: false, at: new Date().toISOString(), message: 'Choose "Shared server" and name the server first.' }
+      return lastExchange
+    }
     const store = await db()
     const exchangeOptions = {
       db: store,
-      profile: settingsNow.database,
+      profile,
       password,
       device: os.hostname(),
       timeoutMs: 20_000
