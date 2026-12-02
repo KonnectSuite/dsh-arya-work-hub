@@ -1,0 +1,152 @@
+# FrommConnect Hub
+
+A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) / AryaCode plugin that adds one left-sidebar entry — **FrommConnect** — opening an internal work hub with two workflows:
+
+1. **Service calls** — log a call, track time against it, write rough field notes, polish them with AI into report prose, and produce a Word + PDF **service report** from `templates/Service Report Template.docx`.
+2. **Quotes** — give a customer name and a project summary, let AI draft the wording in the house register, review every field, and produce a Word **quote draft** from `templates/Project Quote Template.docx`.
+
+![FrommConnect mark](branding/logo.svg)
+
+It deliberately does **not** talk to Salesforce or Infor M3. Pricing stays where it belongs; this plugin produces documents, not invoices.
+
+## Why
+
+Field notes get written on a ladder and typed up twice — once into the report, once into the timesheet. Quote wording gets retyped from the last job because the good phrasing lives in someone's Word file. Both are text problems, and both have the same fix: capture the raw thing once, let the model shape it, keep a human in the loop on every word before it leaves the building.
+
+## Features
+
+| Area | Behaviour |
+| --- | --- |
+| Sidebar | One entry (`FrommConnect`), one full page, three tabs: Service calls · Quotes · Setup. |
+| Time | Start/stop timer per call; categories and billable flags follow the ConnectOps SOP (travel, on-site labour, panel build, PLC/HMI programming, drawings billable; quoting and scope/discovery not). A running timer survives a page reload or an AryaCode restart. |
+| Notes | Free-form field notes, autosaved. **Polish notes** turns them into the five report sections (Issue summary, Initial troubleshooting steps, Findings and engineering assessment, Corrective action taken, Recommendations / next steps). |
+| Service report | Writes `<id>-service-report.docx` and the matching PDF into the output folder. Tracked time is internal — the template has no time or cost fields, and none are invented. |
+| Quote draft | AI drafts title, technology, licensing, scope, activities, both responsibility lists, assumptions and delivery prose; you edit; then it fills the template, cloning or removing bullet paragraphs to match what you wrote. **No prices, rates or dollar amounts.** |
+| Setup | A dependency table with installed / missing / broken / outdated status and install buttons where the plugin can actually do the thing. Settings form for technician name, billing entity, prefixes, terms, folders, and the model to use. |
+| Templates | Shipped in `templates/`, editable and replaceable by anyone with Word. The filler matches on labels and anchors, not on paragraph numbers. |
+
+## Install
+
+### From GitHub (the normal route for company machines)
+
+1. AryaCode → **Plugins** → **Install from source** (or edit the profile manifest at `~/.aryacode/profiles/desktop/package.json`).
+2. Use either spec form:
+
+```
+github:KonnectSuite/dsh-arya-frommconnect-hub
+github:KonnectSuite/dsh-arya-frommconnect-hub#v1.0.0
+```
+
+3. Make sure the package name is also listed in `dsh.profile.bundles` in that manifest — a dependency that is not in the bundle list is installed but never loaded. The plugin's id is `@aryacode/dsh-arya-frommconnect-hub`.
+4. Restart AryaCode. The `FrommConnect` entry appears in the left sidebar.
+
+A git install is a normal `pnpm` dependency of the profile: it needs `git` on the machine and access to GitHub. The Setup tab reports git as a row so you can tell a git problem from a plugin problem.
+
+### From a local checkout (development)
+
+```powershell
+git clone https://github.com/KonnectSuite/dsh-arya-frommconnect-hub.git
+cd dsh-arya-frommconnect-hub
+npm run check && npm test
+```
+
+Then point a profile row at the folder containing `package.json`.
+
+## Requirements
+
+| Need | Why | Provided by |
+| --- | --- | --- |
+| AryaCode / DeepSeek Harness 0.2.x | The Host this plugin runs inside | Company install |
+| A configured model provider | Note polish and quote drafting | AryaCode settings |
+| Python 3.10+ with `python-docx` | Filling the Word templates | AryaCode ships a runtime; Setup can install `python-docx` into it |
+| LibreOffice Kit | DOCX → PDF | Bundled inside AryaCode — nothing to install |
+| `git` | Only for installing from GitHub | Company install |
+
+The Setup tab lists all of these with what it found. If a row is red, the plugin can usually fix it from there.
+
+## Using it
+
+### Service call
+
+1. **Service calls** → *New service call*. Fill customer, site, contact, date(s), service type, equipment.
+2. Hit **Start timer** and pick the category. Stop it when you're done; add another if the day split across machines.
+3. Write field notes the way you'd say them on the phone. They autosave.
+4. **Polish notes**. The five sections appear below, editable — change any word.
+5. **Create service report**. The output links appear; the file is also in your output folder (default `~/.dsh-frommconnect/output`).
+
+![Service call editor](docs/assets/service-call-editor.png)
+
+![Report draft and output](docs/assets/service-report-output.png)
+
+### Quote
+
+1. **Quotes** → *New quote*. Customer, site, and the project summary in plain sentences: what's there now, what it should do, how many units.
+2. **Draft with AI**. Every field becomes editable text.
+3. Fix anything the model guessed, add or remove activity lines.
+4. **Create quote document** → Word draft in the output folder.
+
+![Quote editor](docs/assets/quote-editor.png)
+
+### Setup
+
+The Setup tab is the first thing to look at on a new machine. It shows each dependency, what it found, and the exact command an install would run.
+
+![Setup dependencies](docs/assets/setup-dependencies.png)
+
+If you set **Python interpreter** deliberately and that interpreter cannot start, the row says `broken` and names both the path you set and the one being used instead. The plugin keeps working on a detected interpreter; it just refuses to hide the misconfiguration.
+
+## Where things live
+
+Default root is `~/.dsh-frommconnect` (Windows: `C:\Users\<you>\.dsh-frommconnect`):
+
+```
+settings.json      plugin settings
+templates/         the two .docx templates, copied here on first run
+data/calls/        one JSON per service call
+data/quotes/       one JSON per quote
+output/            every generated .docx, .pdf and time CSV
+```
+
+Records are plain JSON, one file per record, so they survive the plugin and can be read by anything.
+
+## Documentation
+
+- [docs/setup.md](docs/setup.md) — installing, dependencies, the install buttons, folders, model choice
+- [docs/templates.md](docs/templates.md) — editing or replacing the Word templates, what the filler matches on
+- [docs/compatibility.md](docs/compatibility.md) — AryaCode / DSH versions, Node, Python, Windows notes
+- [docs/workflow-service-calls.md](docs/workflow-service-calls.md) — the field process from arrival to signed report
+- [docs/workflow-quotes.md](docs/workflow-quotes.md) — the quote process and what stays out of it
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| "No working Python interpreter" | Nothing runnable found, or the one found is older than 3.10 | Setup → Re-detect; or set a path in Settings → Python path |
+| PDF missing, Word created | The Host's converter wasn't available | AryaCode update; the Word file is still valid — convert it by hand if you must ship now |
+| "No model configured" | No provider, or the pinned provider was removed | AryaCode model settings, or clear the pinned provider/model in Setup |
+| Report or quote has `[Square Brackets]` left | Someone changed a template label the filler looks for | [docs/templates.md](docs/templates.md); or Setup → Restore bundled templates |
+| "This record changed in another tab" | Two windows open on the same record | Reload that record; nothing was overwritten |
+| Sidebar entry missing | Package installed but not in the bundle list, or AryaCode not restarted | Add `@aryacode/dsh-arya-frommconnect-hub` to `dsh.profile.bundles`, restart |
+
+## Development
+
+```powershell
+npm ci          # dev only; the plugin itself has no runtime dependencies
+npm run check   # node --check on every module
+npm test        # node --test; Python-backed tests skip when no interpreter is present
+npm pack --dry-run
+```
+
+No build step, no TypeScript, no bundler. `index.js` is the Host half, `client.js` is the browser half, `lib/` is pure logic, `scripts/fc_docx.py` is the Word filler. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Distribution
+
+No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v1.0.0`) so an update is a decision, not a surprise.
+
+## Versioning
+
+Semantic versioning. The public contract is: the plugin package name, the cordis row id (`frommconnect-hub`), the sidebar id (`frommconnect`), the settings keys, the template placeholder labels, and the JSON record shapes. Breaking any of those is a major.
+
+## Licence
+
+Internal use — see [LICENSE.txt](LICENSE.txt). `docs/reference/` holds real customer documents and is git-ignored; only blank templates ship.

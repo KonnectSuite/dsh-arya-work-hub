@@ -1,0 +1,614 @@
+// The route handlers, driven with stubbed services and no Harness runtime.
+// These are the tests that keep the two halves of the plugin from drifting:
+// every shape asserted here is a shape client.js reads.
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { createApi, ROUTES } from '../index.js'
+
+const HOME = path.resolve(path.sep, 'fc-test-home')
+
+/** A call record with everything the report flow reads. */
+function callRecord(overrides = {}) {
+  return {
+    id: 'SC-2026-008',
+    customer: 'Example Automation',
+    site: 'Springfield, OH',
+    contact: 'R. Ortiz',
+    serviceDates: ['2026-03-04T12:00:00.000Z', '2026-03-05T12:00:00.000Z'],
+    serviceType: 'Electrical Troubleshooting',
+    equipment: 'Line 3',
+    technician: 'Kim Phung',
+    status: 'open',
+    notes: ['Arrived 08:00. Operator reported fault 214 on startup.', 'Checked 24 VDC at the junction box.'],
+    timeEntries: [],
+    ...overrides
+  }
+}
+
+function quoteRecord(overrides = {}) {
+  return {
+    id: 'FC-Q-2026-001',
+    customer: 'Example Automation',
+    projectSummary: 'Replace the obsolete legacy HMI dashboards with FactoryTalk View SE, eight nodes.',
+    ...overrides
+  }
+}
+
+/**
+ * Build an api backed by a throwaway folder tree.
+ * `stub` lets a test replace services or force a failure.
+ */
+async function makeApi(stub = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-api-'))
+  const templateDir = path.join(root, 'templates')
+  const dataDir = path.join(root, 'data')
+  const outputDir = path.join(root, 'output')
+  await fs.mkdir(templateDir, { recursive: true })
+  await fs.mkdir(outputDir, { recursive: true })
+
+  const reportTemplate = path.join(templateDir, 'Service Report Template.docx')
+  const quoteTemplate = path.join(templateDir, 'Project Quote Template.docx')
+  await fs.writeFile(reportTemplate, 'stub template')
+  await fs.writeFile(quoteTemplate, 'stub template')
+
+  let storedSettings = stub.storedSettings ?? null
+
+  const fillCalls = []
+  const pdfCalls = []
+  const defaultRuntime = {
+    probePython: async () => ({
+      interpreter: { path: 'C:\\stub\\python.exe', version: '3.12.14', state: 'ok' },
+      docx: { installed: true, version: '1.2.0' },
+      candidates: []
+    }),
+    installPythonDocx: async ({ interpreterPath }) => ({ ok: true, command: `${interpreterPath} -m pip install python-docx`, exitCode: 0, tail: '' }),
+    probeGit: async () => ({ state: 'ok', version: '2.54.0' }),
+    fillDocx: async request => {
+      fillCalls.push(request)
+      await fs.writeFile(request.out, 'stub docx')
+      return { out: request.out, warnings: request.warnings ?? [] }
+    },
+    outlineDocx: async () => ({ paragraphs: [{ style: 'Normal', text: 'Project Summary' }], warnings: [] }),
+    toPdf: async ({ pdfPath }) => {
+      pdfCalls.push(pdfPath)
+      await fs.writeFile(pdfPath, '%PDF-1.4 stub')
+      return { missingFonts: [] }
+    }
+  }
+
+  const llm = stub.llm === null ? undefined : (stub.llm ?? {
+    listProviders: async () => [{ id: 'qwencloud-token-plan', name: 'Qwen Cloud' }],
+    stream: async function * () {
+      yield { type: 'text-delta', index: 0, text: JSON.stringify(stub.modelAnswer ?? {}) }
+      yield { type: 'finish', reason: 'endTurn' }
+    }
+  })
+
+  const api = createApi({
+    connection: { fetch: { register: () => async () => {} } },
+    llm,
+    officeToPdf: stub.officeToPdf === null ? undefined : (stub.officeToPdf ?? { convert: async () => ({ pdf: new Uint8Array(0) }) }),
+    agentDefaultModel: stub.agentDefaultModel === null ? undefined : (stub.agentDefaultModel ?? { currentSelection: () => ({ provider: 'qwencloud-token-plan', model: 'deepseek-v4.1-flash-1017' }) }),
+    settingsStore: {
+      read: async () => storedSettings,
+      write: async value => { storedSettings = value }
+    },
+    runtime: { ...defaultRuntime, ...stub.runtime },
+    paths: { here: path.resolve(import.meta.dirname, '..'), home: HOME },
+    now: stub.now ?? Date.now
+  })
+
+  await api.saveSettings({ templateDir, dataDir, outputDir })
+  return { api, root, templateDir, dataDir, outputDir, reportTemplate, quoteTemplate, fillCalls, pdfCalls, readStored: () => storedSettings }
+}
+
+function get(pathname) {
+  return new Request(`http://localhost${pathname}`, { method: 'GET' })
+}
+
+function post(pathname, payload) {
+  return new Request(`http://localhost${pathname}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+}
+
+async function jsonOf(response) {
+  const text = await response.text()
+  try {
+    return JSON.parse(text)
+  } catch {
+    assert.fail(`expected JSON from the handler, got: ${text.slice(0, 200)}`)
+  }
+}
+
+test('a route refuses the wrong verb instead of guessing intent', async () => {
+  const { api } = await makeApi()
+  const response = await api.invoke(ROUTES.state, post(ROUTES.state, {}))
+  assert.equal(response.status, 405)
+  assert.match((await jsonOf(response)).error, /GET/)
+})
+
+test('every route the client is told about has a handler behind it', async () => {
+  const { api } = await makeApi()
+  const registered = Object.keys(api.handlers)
+  for (const [name, pathname] of Object.entries(ROUTES)) {
+    assert.ok(registered.includes(pathname), `${name} is in ROUTES but has no handler`)
+    assert.ok(Array.isArray(api.handlers[pathname].methods) && api.handlers[pathname].methods.length > 0, `${name} declares no methods`)
+    assert.equal(typeof api.handlers[pathname].fetch, 'function', `${name} has no fetch`)
+  }
+})
+
+test('the record list route returns the stored records for both kinds', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+
+  const calls = await jsonOf(await api.invoke(ROUTES.records, get(`${ROUTES.records}?kind=call`)))
+  assert.equal(calls.ok, true)
+  assert.deepEqual(calls.records.map(entry => entry.id), ['SC-2026-008'])
+  assert.deepEqual(calls.problems, [])
+
+  const quotes = await jsonOf(await api.invoke(ROUTES.records, get(`${ROUTES.records}?kind=quote`)))
+  assert.deepEqual(quotes.records.map(entry => entry.id), ['FC-Q-2026-001'])
+
+  // Regression: this handler used to destructure `records` in the same statement that
+  // called the `records()` store factory, so the reference landed in that const's
+  // temporal dead zone and threw. The carrier answers a throwing handler with an empty
+  // 400, which reads exactly like a missing route — it cost a long routing hunt. This
+  // assertion is what keeps that shape from coming back.
+  assert.ok(Array.isArray(calls.records), 'the list must always be an array')
+})
+
+test('a corrupt record file is reported as a problem, not a crash', async () => {
+  const { api, dataDir } = await makeApi()
+  await fs.mkdir(path.join(dataDir, 'calls'), { recursive: true })
+  await fs.writeFile(path.join(dataDir, 'calls', 'SC-2026-009.json'), '{ not json')
+  const payload = await jsonOf(await api.invoke(ROUTES.records, get(`${ROUTES.records}?kind=call`)))
+  assert.equal(payload.ok, true)
+  assert.deepEqual(payload.records, [])
+  assert.equal(payload.problems.length, 1)
+  assert.equal(payload.problems[0].id, 'SC-2026-009')
+})
+
+test('state gives the browser the settings, the form fields and the real provider count', async () => {
+  const { api } = await makeApi()
+  const payload = await jsonOf(await api.invoke(ROUTES.state, get(ROUTES.state)))
+  assert.equal(payload.ok, true)
+  assert.equal(payload.plugin.row, 'frommconnect-hub')
+  assert.ok(payload.plugin.version.match(/^\d+\.\d+\.\d+/), 'version comes from package.json')
+  assert.ok(Array.isArray(payload.settingsFields) && payload.settingsFields.length >= 10)
+  assert.ok(payload.timeCategories.some(entry => entry.id === 'labor-onsite' && entry.billable === true))
+  assert.ok(payload.timeCategories.some(entry => entry.id === 'quoting' && entry.billable === false))
+  // Regression: this used to report null providers on every load, which showed
+  // the Setup banner "no model provider" on a healthy install.
+  assert.equal(payload.features.providers, 1)
+  assert.equal(payload.features.connection, true)
+  assert.ok(payload.templates.report.endsWith('Service Report Template.docx'))
+})
+
+test('settings survive a save and a reload', async () => {
+  const { api, readStored } = await makeApi()
+  const saved = await jsonOf(await api.invoke(ROUTES.settings, post(ROUTES.settings, { billingEntity: 'FrommConnect LLC', quotePrefix: 'fcq' })))
+  assert.equal(saved.settings.billingEntity, 'FrommConnect LLC')
+  assert.equal(saved.settings.quotePrefix, 'FCQ', 'prefixes are normalised on the way in')
+
+  const reloaded = await jsonOf(await api.invoke(ROUTES.settings, get(ROUTES.settings)))
+  assert.equal(reloaded.settings.billingEntity, 'FrommConnect LLC')
+  assert.ok(Array.isArray(reloaded.settingsFields))
+  assert.deepEqual(readStored().billingEntity, 'FrommConnect LLC')
+})
+
+test('a new record gets its id from the configured prefix and the year', async () => {
+  const { api, dataDir } = await makeApi()
+  const first = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { customer: 'Acme' } })))
+  assert.equal(first.record.id, 'SC-2026-001')
+  assert.ok(first.record.createdAt && first.record.updatedAt)
+
+  const second = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { customer: 'Other' } })))
+  assert.equal(second.record.id, 'SC-2026-002')
+
+  const quote = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: { customer: 'Acme' } })))
+  assert.equal(quote.record.id, 'FC-Q-2026-001')
+
+  const onDisk = await fs.readdir(path.join(dataDir, 'calls'))
+  assert.deepEqual(onDisk.sort(), ['SC-2026-001.json', 'SC-2026-002.json'])
+})
+
+test('a save against a stale record is refused rather than silently overwriting', async () => {
+  const { api } = await makeApi()
+  const created = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
+
+  const stale = await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: { ...callRecord(), notes: ['edited elsewhere'] },
+    expectedUpdatedAt: '2000-01-01T00:00:00.000Z'
+  }))
+  assert.equal(stale.status, 409)
+  assert.equal((await jsonOf(stale)).code, 'conflict')
+
+  const fresh = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: { ...callRecord(), notes: ['edited here'] },
+    expectedUpdatedAt: created.record.updatedAt
+  })))
+  assert.equal(fresh.ok, true)
+  assert.deepEqual(fresh.record.notes, ['edited here'])
+})
+
+test('an invalid record id is rejected before anything is written', async () => {
+  const { api } = await makeApi()
+  const response = await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { id: '../../windows/system32' } }))
+  assert.equal(response.status, 400)
+})
+
+test('the timer records elapsed time as an entry and totals the record', async () => {
+  let clock = 1_000_000
+  const { api } = await makeApi({ now: () => clock })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+
+  const started = await jsonOf(await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'start', category: 'travel' })))
+  assert.equal(started.record.timer.category, 'travel')
+  assert.equal(started.record.timer.billable, true, 'travel is billable by default')
+
+  clock += 45 * 60_000
+  const stopped = await jsonOf(await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'stop' })))
+  assert.equal(stopped.record.timer, null)
+  assert.equal(stopped.record.timeEntries.length, 1)
+  assert.equal(stopped.record.totalMinutes, 45)
+  assert.equal(stopped.record.timeEntries[0].category, 'travel')
+
+  // A second session on the same record accumulates instead of replacing.
+  clock += 1000
+  await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'start', category: 'quoting' }))
+  clock += 30 * 60_000
+  const second = await jsonOf(await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'stop' })))
+  assert.equal(second.record.timeEntries.length, 2)
+  assert.equal(second.record.timeEntries[1].billable, false, 'quoting is non-billable')
+  assert.equal(second.record.totalMinutes, 75)
+})
+
+test('stopping a timer that is not running says so instead of inventing an entry', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  const response = await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'stop' }))
+  assert.equal(response.status, 409)
+  const record = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.equal(record.record.timeEntries?.length ?? 0, 0)
+})
+
+test('polish turns raw notes into the five report sections', async () => {
+  const { api } = await makeApi({
+    modelAnswer: {
+      issueSummary: 'The line stopped with fault 214 on startup.',
+      troubleshootingSteps: 'Checked the 24 VDC supply.',
+      findings: 'The junction box terminal had loosened.',
+      correctiveActionTaken: 'Re-torqued the terminal.',
+      nextSteps: 'Add torque checks to PM.'
+    }
+  })
+  const payload = await jsonOf(await api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: ['line stopped fault 214', 'checked 24v'] })))
+  assert.equal(payload.ok, true)
+  assert.equal(payload.sections.issueSummary, 'The line stopped with fault 214 on startup.')
+  // The aliases exist because models do not obey key names reliably.
+  assert.equal(payload.sections.correctiveAction, 'Re-torqued the terminal.')
+  assert.equal(payload.sections.recommendations, 'Add torque checks to PM.')
+  assert.equal(payload.attempts, 1)
+})
+
+test('polish rejects empty notes and refuses without a model', async () => {
+  const blank = await makeApi()
+  assert.equal((await blank.api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: [] }))).status, 400)
+
+  const noLlm = await makeApi({ llm: null })
+  const response = await noLlm.api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: ['something'] }))
+  assert.equal(response.status, 503)
+  assert.equal((await jsonOf(response)).code, 'no_llm')
+})
+
+test('polish reports a missing model selection with actionable copy', async () => {
+  const { api } = await makeApi({ agentDefaultModel: null })
+  const response = await api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: ['something'] }))
+  assert.equal(response.status, 409)
+  const payload = await jsonOf(response)
+  assert.equal(payload.code, 'no_model')
+  assert.match(payload.error, /Setup/)
+})
+
+test('a model that answers with prose around the JSON still produces sections', async () => {
+  const { api } = await makeApi({
+    llm: {
+      listProviders: async () => [{ id: 'qwencloud-token-plan' }],
+      stream: async function * () {
+        yield { type: 'text-delta', index: 0, text: 'Sure, here you go:\n```json\n{"issueSummary":"Fault 214 on startup."}\n```\n' }
+        yield { type: 'finish', reason: 'endTurn' }
+      }
+    }
+  })
+  const payload = await jsonOf(await api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: ['line stopped'] })))
+  assert.equal(payload.sections.issueSummary, 'Fault 214 on startup.')
+})
+
+test('the report writes the Word draft, then the PDF, and records both', async () => {
+  const { api, outputDir, fillCalls, pdfCalls } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ polished: { issueSummary: 'Fault 214 on startup.' } }) }))
+
+  const payload = await jsonOf(await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' })))
+  assert.equal(payload.ok, true)
+  assert.ok(payload.out.endsWith('SC-2026-008-service-report.docx'))
+  assert.deepEqual(payload.files.map(file => file.kind), ['docx', 'pdf'])
+  assert.ok(await fs.stat(path.join(outputDir, 'SC-2026-008-service-report.pdf')))
+  assert.equal(fillCalls.length, 1)
+  assert.equal(pdfCalls.length, 1)
+
+  const filled = fillCalls[0]
+  assert.equal(filled.mode, 'report')
+  assert.equal(filled.payload.header.client, 'Example Automation — Springfield, OH')
+  assert.equal(filled.payload.header.serviceDates, '2026-03-04 to 2026-03-05')
+  assert.equal(filled.payload.header.technician, 'Kim Phung')
+  assert.equal(filled.payload.sections.issueSummary, 'Fault 214 on startup.')
+
+  const record = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.equal(record.record.files.length, 1)
+  assert.equal(record.record.files[0].base, 'SC-2026-008-service-report')
+})
+
+test('a polished note that is empty falls back to the first raw sentence', async () => {
+  const { api, fillCalls } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
+  assert.match(fillCalls[0].payload.sections.issueSummary, /Arrived 08:00/)
+})
+
+test('a failed PDF conversion still returns the Word file with a warning', async () => {
+  const { api, fillCalls } = await makeApi({
+    runtime: { toPdf: async () => { throw new Error('LibreOffice timed out') } }
+  })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  const payload = await jsonOf(await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' })))
+  assert.equal(payload.ok, true)
+  // A failed conversion is a warning, not a file: the docx is the only artefact.
+  assert.deepEqual(payload.files.map(file => file.kind), ['docx'])
+  assert.ok(payload.warnings.some(text => /PDF conversion failed/.test(text)))
+  assert.equal(fillCalls.length, 1, 'the Word draft was still written')
+})
+
+test('a Host without a PDF converter says so in the response, not in an error', async () => {
+  const { api } = await makeApi({ officeToPdf: null })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  const payload = await jsonOf(await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' })))
+  assert.equal(payload.ok, true)
+  assert.ok(payload.files.some(file => file.kind === 'warning' && /Word draft was still written/.test(file.message)))
+})
+
+test('the report refuses without a working interpreter or template', async () => {
+  const noPython = await makeApi({ runtime: { probePython: async () => ({ interpreter: null, docx: null, candidates: [] }) } })
+  await noPython.api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  const response = await noPython.api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
+  assert.equal(response.status, 503)
+  assert.equal((await jsonOf(response)).code, 'no_python')
+
+  const missingTemplate = await makeApi()
+  await missingTemplate.api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  await fs.rm(missingTemplate.reportTemplate)
+  const second = await missingTemplate.api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
+  assert.equal(second.status, 404)
+  assert.equal((await jsonOf(second)).code, 'no_template')
+})
+
+test('drafting a quote fills the fields and keeps the commercial terms out of the model', async () => {
+  const { api } = await makeApi({
+    modelAnswer: {
+      title: 'QUOTE FOR Line 3 Controls Upgrade',
+      technology: 'Allen-Bradley ControlLogix / PointIO',
+      licensing: 'Not applicable (migration project)',
+      scopeShort: 'Replace eight obsolete legacy HMI dashboards with FactoryTalk View SE.',
+      summary: 'The upgrade restores visibility on line three.',
+      scopeProse: 'Example Automation has requested FrommConnect provide a proposal for a ControlLogix Line 3 upgrade to restore line visibility.',
+      activities: ['Review the existing I/O list', 'Develop seven (7) operator screens'],
+      providerResponsibilities: ['Provide as-built documentation'],
+      customerResponsibilities: ['Provide updated electrical drawings'],
+      assumptions: ['Controllers are compatible with the platform']
+    }
+  })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+
+  const payload = await jsonOf(await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, {
+    id: 'FC-Q-2026-001',
+    customer: 'Example Automation',
+    projectSummary: 'Replace the obsolete legacy HMI dashboards.',
+    site: 'Springfield, OH'
+  })))
+  assert.equal(payload.ok, true)
+  assert.equal(payload.fields.technology, 'Allen-Bradley ControlLogix / PointIO')
+  assert.deepEqual(payload.fields.activities, ['Review the existing I/O list', 'Develop seven (7) operator screens'])
+  // Terms and billing entity come from settings, never from the model.
+  assert.equal(payload.fields.paymentSchedule, '50% upon project kickoff; 50% upon project completion and acceptance')
+  assert.equal(payload.fields.terms, 'Net 30 days from invoice date')
+  assert.equal(payload.fields.billingEntity, 'FrommConnect')
+  assert.match(payload.fields.deliveryRemote, /FrommConnect engineers/)
+  assert.equal(payload.record.fields.assumptions.length, 1)
+})
+
+test('drafting a quote needs a customer and a summary', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+  assert.equal((await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: '', projectSummary: 'x' }))).status, 400)
+  assert.equal((await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: 'Acme', projectSummary: '  ' }))).status, 400)
+})
+
+test('rendering a quote before drafting it asks for the text first', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+  const response = await api.invoke(ROUTES.quoteRender, post(ROUTES.quoteRender, { id: 'FC-Q-2026-001' }))
+  assert.equal(response.status, 400)
+  assert.match((await jsonOf(response)).error, /Draft with AI/)
+})
+
+test('rendering a quote writes docx and pdf into the output folder', async () => {
+  const { api, outputDir, fillCalls } = await makeApi({ modelAnswer: { technology: 'FactoryTalk View SE' } })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+  await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: 'Example Automation', projectSummary: 'Upgrade' }))
+
+  const payload = await jsonOf(await api.invoke(ROUTES.quoteRender, post(ROUTES.quoteRender, { id: 'FC-Q-2026-001' })))
+  assert.equal(payload.ok, true)
+  assert.match(payload.out, /FC-Q-2026-001-example-automation-quote\.docx$/)
+  assert.deepEqual(payload.files.map(file => file.kind), ['docx', 'pdf'])
+  assert.equal(fillCalls[0].mode, 'quote')
+  assert.equal(fillCalls[0].payload.fields.technology, 'FactoryTalk View SE')
+  assert.ok(await fs.stat(path.join(outputDir, 'FC-Q-2026-001-example-automation-quote.pdf')))
+})
+
+test('the time export writes one CSV row per timer entry and honours the date window', async () => {
+  let clock = Date.UTC(2026, 2, 4, 12)
+  const { api } = await makeApi({ now: () => clock })
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'start', category: 'labor-onsite' }))
+  clock += 90 * 60_000
+  await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'stop' }))
+
+  const all = await jsonOf(await api.invoke(ROUTES.timeExport, post(ROUTES.timeExport, {})))
+  assert.equal(all.rows, 1)
+  assert.match(all.csv, /^Date,Service call,Customer,Site,Technician,Category,Billable,Hours,Notes/)
+  assert.match(all.csv, /Labor — on site/)
+  assert.match(all.csv, /SC-2026-008/)
+  assert.match(all.csv, /,yes,1.5,/)
+
+  // The file on disk starts with a UTF-8 BOM so Excel reads the em dash in
+  // "Labor — on site" instead of showing "Labor â€” on site".
+  const written = await fs.readFile(all.out)
+  assert.deepEqual([...written.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'CSV is written with a BOM')
+  assert.match(written.toString('utf8').slice(1), /Labor — on site/)
+  // The JSON copy of the same text stays BOM-free for the browser.
+  assert.ok(!all.csv.startsWith('\uFEFF'))
+
+  const empty = await jsonOf(await api.invoke(ROUTES.timeExport, post(ROUTES.timeExport, { from: '2030-01-01' })))
+  assert.equal(empty.rows, 0)
+})
+
+test('the file route serves a generated document inline', async () => {
+  const { api, outputDir } = await makeApi()
+  await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.pdf'), '%PDF-1.4 stub')
+  const response = await api.invoke(ROUTES.file, get(`${ROUTES.file}?name=SC-2026-008-service-report.pdf`))
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'application/pdf')
+  assert.match(response.headers.get('content-disposition'), /inline/)
+})
+
+test('the file route cannot be walked out of the output folder', async () => {
+  const { api, root } = await makeApi()
+  // A secret that exists one level up must be unreachable by any spelling.
+  await fs.writeFile(path.join(root, 'secrets.csv'), 'do not read')
+
+  const traversal = await api.invoke(ROUTES.file, get(`${ROUTES.file}?name=../secrets.csv`))
+  assert.equal(traversal.status, 404, 'the name is reduced to a base name, so it resolves inside output and misses')
+
+  const absolute = await api.invoke(ROUTES.file, get(`${ROUTES.file}?name=${encodeURIComponent(path.join(root, 'secrets.csv'))}`))
+  assert.equal(absolute.status, 404)
+
+  const missing = await api.invoke(ROUTES.file, get(`${ROUTES.file}?name=nothing.pdf`))
+  assert.equal(missing.status, 404)
+  assert.equal((await jsonOf(missing)).code, 'not_found')
+})
+
+test('diagnostics returns the dependency table the Setup tab renders', async () => {
+  const { api } = await makeApi()
+  const payload = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
+  assert.equal(payload.ok, true)
+  assert.ok(Array.isArray(payload.rows) && payload.rows.length >= 7)
+  assert.ok(payload.rows.every(row => row.state && typeof row.required === 'boolean'))
+  assert.ok(payload.rows.find(row => row.id === 'templates').state === 'ok')
+  assert.ok(payload.rows.find(row => row.id === 'dirs').state === 'ok')
+  assert.equal(payload.summary.attention, 0)
+  assert.ok(Array.isArray(payload.settingsFields))
+})
+
+test('diagnostics marks a deleted template missing and offers the restore action', async () => {
+  const { api, reportTemplate } = await makeApi()
+  await fs.rm(reportTemplate)
+  const payload = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
+  const templates = payload.rows.find(row => row.id === 'templates')
+  assert.equal(templates.state, 'missing')
+  assert.equal(templates.action, 'restore-templates')
+})
+
+test('pip-install runs against the probed interpreter and re-probes afterwards', async () => {
+  const installs = []
+  const { api } = await makeApi({
+    runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install …', exitCode: 0, tail: '' } } }
+  })
+  const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'pip-install' })))
+  assert.equal(payload.ok, true)
+  assert.deepEqual(installs, ['C:\\stub\\python.exe'])
+  assert.equal(payload.diagnostics.docx.installed, true)
+})
+
+test('pip-install refuses when there is no interpreter to install into', async () => {
+  const { api } = await makeApi({ runtime: { probePython: async () => ({ interpreter: null, docx: null, candidates: [] }) } })
+  const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'pip-install' }))
+  assert.equal(response.status, 503)
+  assert.equal((await jsonOf(response)).code, 'no_python')
+})
+
+test('restore-templates replaces a deleted template and never touches an edited one', async () => {
+  const { api, templateDir } = await makeApi()
+  const edited = path.join(templateDir, 'Project Quote Template.docx')
+  const deleted = path.join(templateDir, 'Service Report Template.docx')
+  await fs.writeFile(edited, 'company-edited-template')
+  await fs.rm(deleted)
+
+  const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'restore-templates' })))
+  assert.equal(payload.ok, true)
+  assert.deepEqual(payload.created.filter(name => name.endsWith('.docx')), [deleted], 'only the missing template came back')
+  assert.ok(await fs.stat(deleted), 'the bundled copy landed in place')
+  assert.equal(await fs.readFile(edited, 'utf8'), 'company-edited-template', 'an edited template is never overwritten')
+
+  const again = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'restore-templates' })))
+  assert.deepEqual(again.created.filter(name => name.endsWith('.docx')), [], 'a second run has nothing to do')
+})
+
+test('test-model names the provider and model it actually reached', async () => {
+  const { api } = await makeApi({ modelAnswer: {} })
+  const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-model' })))
+  assert.equal(payload.ok, true)
+  assert.equal(payload.model, 'qwencloud-token-plan/deepseek-v4.1-flash-1017')
+})
+
+test('test-model refuses an unknown provider and lists what is configured', async () => {
+  const { api } = await makeApi({ storedSettings: { provider: 'ghost-provider', model: 'ghost-model' } })
+  const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-model' }))
+  assert.equal(response.status, 409)
+  const payload = await jsonOf(response)
+  assert.equal(payload.code, 'unknown_provider')
+  assert.match(payload.error, /qwencloud-token-plan/)
+})
+
+test('open-folder returns the configured path rather than launching Explorer', async () => {
+  const { api, outputDir } = await makeApi()
+  const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'open-folder', folder: 'output' })))
+  assert.equal(payload.path, outputDir)
+})
+
+test('an unknown action is rejected with the verbs it knows', async () => {
+  const { api } = await makeApi()
+  const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'rm-rf' }))
+  assert.equal(response.status, 400)
+})
+
+test('every route the client calls is registered with a method list', async () => {
+  const { api } = await makeApi()
+  const declared = Object.values(api.handlers)
+  assert.ok(declared.length >= 14)
+  for (const entry of declared) {
+    assert.ok(Array.isArray(entry.methods) && entry.methods.length >= 1)
+    // The Host only allows these three verbs; a PUT would never reach a handler.
+    assert.ok(entry.methods.every(method => ['GET', 'HEAD', 'POST'].includes(method)))
+    assert.equal(typeof entry.fetch, 'function')
+  }
+})

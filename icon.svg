@@ -1,0 +1,8 @@
+<!-- FrommConnect mark: chevron #9090A0 over bolt #A09050.
+     Same geometry as branding/logo.svg, which came from ConnectBranding in the
+     ConnectOps repo. Kept transparent so the sidebar's own background shows
+     through on both light and dark themes. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 298 298" width="298" height="298" fill="none" role="img" aria-label="FrommConnect">
+  <path fill="#9090A0" d="M 149 17 L 298 149 L 248 169 L 149 77 L 50 169 L 0 149 Z"/>
+  <path fill="#A09050" d="M 118 178 L 180 178 L 158 218 L 210 218 L 98 281 L 120 228 L 88 228 Z"/>
+</svg>
