@@ -959,3 +959,14 @@ test('a customer a quote still names cannot be deleted, and a free one goes', as
   const after = await jsonOf(await api.invoke(ROUTES.customers, get(ROUTES.customers)))
   assert.equal(after.customers.some(entry => entry.name === 'Nobody Ltd'), false)
 })
+
+test('Sync now with nothing configured answers in words, not a TypeError', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.settings, post(ROUTES.settings, { dbMode: 'server' }))
+  const answer = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'sync-now' }))
+  assert.equal(answer.status, 409)
+  const body = await jsonOf(answer)
+  assert.equal(body.code, 'not_configured')
+  assert.match(body.error, /Shared server/i, 'it names the setting that is missing')
+  assert.doesNotMatch(body.error, /undefined|cannot read/i)
+})

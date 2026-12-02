@@ -1267,6 +1267,7 @@ export function createApi(options = {}) {
       }
       case 'sync-now': {
         if (current.dbMode !== 'server') return json({ error: 'Choose "Shared server" on the Setup tab first.', code: 'not_configured' }, 409)
+        if (!profileFromSettings(current)) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
         const password = await databasePassword(payload?.password)
         const result = await runExchange(current, password)
         return json({ ok: Boolean(result?.ok), sync: result }, result?.ok ? 200 : 502)
