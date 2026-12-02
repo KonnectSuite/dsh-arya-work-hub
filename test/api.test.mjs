@@ -1000,3 +1000,15 @@ test('Sync now with nothing configured answers in words, not a TypeError', async
   assert.match(body.error, /Shared server/i, 'it names the setting that is missing')
   assert.doesNotMatch(body.error, /undefined|cannot read/i)
 })
+
+test('Re-send everything is a real action, not an unknown one', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.settings, post(ROUTES.settings, { dbMode: 'server' }))
+  const answer = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'sync-reset' }))
+  // Without a server there is nothing to re-send, but the action must be known:
+  // "Unknown action" here means the button is wired to nothing.
+  assert.equal(answer.status, 409)
+  const body = await jsonOf(answer)
+  assert.equal(body.code, 'not_configured')
+  assert.doesNotMatch(body.error, /Unknown action/i)
+})

@@ -1223,7 +1223,16 @@ export function createApi(options = {}) {
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
     const payload = await body(request)
     const current = await settings()
+    try {
+      return await dispatchAction(payload, current)
+    } catch (caught) {
+      // A handler that throws used to reach the operator as a bare 400 with no
+      // body at all: the one line that says what went wrong was lost.
+      return json({ ok: false, code: 'action_failed', error: `That action failed: ${caught?.message ?? caught}` }, 500)
+    }
+  }
 
+  async function dispatchAction(payload, current) {
     switch (payload?.action) {
       case 'pip-install':
       case 'pip-upgrade': {
@@ -1351,7 +1360,8 @@ export function createApi(options = {}) {
         if (!profileFromSettings(current)) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
         // Offer every row again, then spend one exchange on it: the operator
         // pressed this because the server is missing something it never took.
-        const cleared = db.resetPushCursors()
+        const store = await db()
+        const cleared = store.resetPushCursors()
         const password = await databasePassword(payload?.password)
         const result = await runExchange(current, password)
         return json({ ok: Boolean(result?.ok), cleared, sync: result }, result?.ok ? 200 : 502)

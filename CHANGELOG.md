@@ -8,6 +8,12 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 Nothing yet.
 
+## [0.3.3] — 2026-12-02
+
+### Fixed
+
+- **Re-send everything answered with a bare 400.** The action called the database factory as though it were the database, so it threw before it could reply and the Host passed on an empty 400. It now opens the database the way every other action does. A test pins the action so a button wired to an action the Host does not know cannot pass again.
+
 ## [0.3.2] — 2026-12-02
 
 ### Added

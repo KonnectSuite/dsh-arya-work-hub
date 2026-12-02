@@ -1,6 +1,6 @@
 {
   "name": "@aryacode/dsh-arya-work-hub",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "FrommConnect Hub — one sidebar entry in DeepSeek Harness / AryaCode for field service calls (time, notes, AI polish, service report PDF) and internal project quote drafts from a Word template.",
   "type": "module",
   "private": false,
