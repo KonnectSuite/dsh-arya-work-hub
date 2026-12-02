@@ -8,6 +8,19 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 Nothing yet.
 
+## [0.1.1] — 2026-12-02
+
+### Fixed
+
+- **Sync now answered `Cannot read properties of undefined (reading 'database')`.** The exchange was handed the settings object where it expected the database profile, so the button could never succeed even with a working server. A missing profile now answers "Choose *Shared server* and name the server first" instead of throwing.
+- **The report under Sync now read the wrapper, not the report.** The route answers `{ ok, sync }`; the row now receives `sync`, so it shows the counts, the stamp and the server's message instead of blank fields.
+
+### Changed
+
+- **The password field sits above the buttons that need it.** Reading the database section top to bottom, *Test connection* is now the last thing, not the first — it was asking for a secret the reader had not reached yet.
+- **Save rides the bottom of the window.** The lone Save button under 1,800 px of fields is gone; a sticky bar shows *Unsaved changes* while the form differs from the saved settings, so a connection test followed by a walk away no longer loses the typing.
+- **The Team database section follows the job.** On a machine with nothing configured it is first (that is why you opened Setup); once records are shared it moves to the end and the daily work leads.
+
 ## [0.1.0] — 2026-12-02
 
 First public release.

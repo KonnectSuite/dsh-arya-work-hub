@@ -317,6 +317,11 @@ window.__ModuleLoader__.load({
       '.fc-field.wide{grid-column:1/-1}',
       '.fc-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:10px}',
       '.fc-actions.tight{margin-top:0}',
+      // The save bar rides the bottom of the viewport: on a form this tall the
+      // alternative is a lone button under 1,800 px of fields, which is how
+      // people test a connection, walk away and lose it.
+      '.fc-savebar{position:sticky;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0 0 14px;border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 -6px 16px rgba(16,24,40,.07)}',
+      '.fc-savebar.is-dirty{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 40%,var(--dsw-alias-border-l2,#e6e6e6));box-shadow:0 -6px 16px rgba(16,24,40,.07),0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 10%,transparent)}',
       '.fc-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:500;padding:6px 12px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap;box-shadow:0 1px 1px rgba(16,24,40,.03);transition:background .12s ease,border-color .12s ease}',
       '.fc-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));border-color:var(--dsw-alias-border-l3,#cfcfcf)}',
       '.fc-btn.primary{background:var(--dsw-alias-state-business-primary,#2f6feb);border-color:transparent;color:#fff}',
@@ -1905,11 +1910,14 @@ window.__ModuleLoader__.load({
         setBusy('sync-now')
         try {
           const payload = await api(ROUTES.action, { method: 'POST', body: { action: 'sync-now', password } })
-          setLastSync(payload)
+          // The route answers {ok, sync}; the row under the button wants the
+          // report itself (counts, message, stamp).
+          const report = payload.sync ?? payload
+          setLastSync(report)
           toast.push({
-            tone: payload.ok ? 'ok' : 'error',
-            title: payload.ok ? t('setup.syncDone') : t('setup.syncFail'),
-            description: payload.message ?? ''
+            tone: report.ok ? 'ok' : 'error',
+            title: report.ok ? t('setup.syncDone') : t('setup.syncFail'),
+            description: report.message ?? ''
           })
           bump()
         } catch (caught) {
@@ -2084,6 +2092,30 @@ window.__ModuleLoader__.load({
         ? groups.map(group => ({ ...group, fields: fields.filter(field => field.group === group.id) }))
         : [{ id: 'all', label: titleFor('setup.settings'), hint: '', fields }]
 
+      // A fresh install exists to be pointed at the team's database, so that
+      // section moves to the top until records are shared; once they are, the
+      // daily work comes first and the server settings can wait at the end.
+      const ordered = (() => {
+        const list = sections.slice()
+        const take = id => {
+          const at = list.findIndex(section => section.id === id)
+          return at < 0 ? null : list.splice(at, 1)[0]
+        }
+        const database = take('database')
+        const sync = take('sync')
+        if (!database) return list
+        // Shared: the sync report belongs with the server it talks to, at the
+        // end. Local: the server section leads, and its sync section follows.
+        if (form?.dbMode === 'server') return [...list, database, ...(sync ? [sync] : [])]
+        return [database, ...(sync ? [sync] : []), ...list]
+      })()
+
+      // The form is a copy of the saved settings, so "unsaved" is simply "the
+      // copy differs". Only the declared fields are compared: paths that the
+      // Host normalises (a trailing slash, a ~ expansion) must not look edited.
+      const dirty = Boolean(form && state?.settings && fields.some(field =>
+        JSON.stringify(form[field.key] ?? null) !== JSON.stringify(state.settings[field.key] ?? null)))
+
       // Only offered in shared mode: a local database has no password, and a
       // password field that does nothing is worse than no field at all.
       const passwordRow = form?.dbMode === 'server'
@@ -2192,7 +2224,7 @@ window.__ModuleLoader__.load({
                   : null)))))
               : h('p', { className: 'fc-hint' }, t('common.empty'))),
 
-        form ? sections.map(section => h('div', { key: section.id, className: 'fc-section' },
+        form ? ordered.map(section => h('div', { key: section.id, className: 'fc-section' },
           h('header', null, h('h3', null, section.label),
             section.hint ? h('span', { className: 'fc-status' }, section.hint) : null),
           h('div', { className: 'fc-fields' }, section.fields.map(field => h(Field, {
@@ -2202,11 +2234,15 @@ window.__ModuleLoader__.load({
             wide: field.wide || field.kind === 'textarea' || field.kind === 'path'
           }, control(field)))),
           section.id === 'ai' ? modelNote(providers, models, t) : null,
-          section.id === 'database' ? databaseRow : null,
+          // The password comes before the buttons that need it: read top to
+          // bottom, "Test connection" should be the last thing, not the first.
           section.id === 'database' && form?.dbMode === 'server' ? passwordRow : null,
+          section.id === 'database' ? databaseRow : null,
           section.id === 'sync' ? syncRow : null)) : null,
 
-        h('div', { className: 'fc-actions' },
+        h('div', { className: `fc-savebar${dirty ? ' is-dirty' : ''}` },
+          h(SaveState, { status: busy === 'save' ? 'saving' : dirty ? 'dirty' : '' }),
+          h('span', { className: 'fc-spacer' }),
           h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save'))),
 
         h('div', { className: 'fc-section' },
