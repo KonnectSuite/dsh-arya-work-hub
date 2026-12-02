@@ -83,6 +83,9 @@ async function makeApi(stub = {}) {
 
   const llm = stub.llm === null ? undefined : (stub.llm ?? {
     listProviders: async () => [{ id: 'qwencloud-token-plan', name: 'Qwen Cloud' }],
+    listModels: async provider => (provider === 'qwencloud-token-plan'
+      ? [{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash' }]
+      : []),
     stream: async function * () {
       yield { type: 'text-delta', index: 0, text: JSON.stringify(stub.modelAnswer ?? {}) }
       yield { type: 'finish', reason: 'endTurn' }
@@ -100,6 +103,8 @@ async function makeApi(stub = {}) {
     },
     runtime: { ...defaultRuntime, ...stub.runtime },
     paths: { here: path.resolve(import.meta.dirname, '..'), home: HOME },
+    credentials: stub.credentials,
+    directoryPicker: stub.directoryPicker,
     now: stub.now ?? Date.now
   })
 
@@ -853,4 +858,81 @@ test('a note keeps its text after the round trip through the append endpoint', a
   assert.equal(entries[2].text, 'Third note, typed later.')
   // `text` is what the page renders; a body-only entry would show a blank line.
   assert.ok(entries.every(entry => typeof entry.text === 'string' && entry.text.length > 0))
+})
+
+function credentialStub() {
+  let stored = null
+  return {
+    describe: async () => ({ configured: Boolean(stored), writable: true }),
+    resolve: async () => ({ value: stored ?? '' }),
+    set: async (reference, value) => { stored = value; return { ok: true } },
+    unset: async () => { stored = null; return { ok: true } }
+  }
+}
+
+test('the Setup tab can ask which providers and models exist', async () => {
+  const { api } = await makeApi()
+  const providers = await jsonOf(await api.invoke(ROUTES.options, get(ROUTES.options)))
+  assert.deepEqual(providers.providers.map(entry => entry.value), ['qwencloud-token-plan'])
+  assert.deepEqual(providers.models, [], 'no provider asked for, no models listed')
+
+  const models = await jsonOf(await api.invoke(ROUTES.options, get(`${ROUTES.options}?provider=qwencloud-token-plan`)))
+  assert.deepEqual(models.models.map(entry => entry.value), ['deepseek-v4.1-flash-1017'])
+})
+
+test('without a model service the Setup tab says so instead of showing an empty list', async () => {
+  const { api } = await makeApi({ llm: null })
+  const payload = await jsonOf(await api.invoke(ROUTES.options, get(ROUTES.options)))
+  assert.deepEqual(payload.providers, [])
+  assert.match(payload.note, /No model service/i)
+})
+
+test('a build with no folder chooser says so and leaves the path typed', async () => {
+  const { api } = await makeApi()
+  const response = await api.invoke(ROUTES.browse, post(ROUTES.browse, {}))
+  assert.equal(response.status, 501)
+  assert.equal((await jsonOf(response)).code, 'no_picker')
+})
+
+test('the folder chooser hands back the folder the operator picked', async () => {
+  const { api } = await makeApi({ directoryPicker: { pick: async () => 'D:\\Shared\\FrommConnect' } })
+  const payload = await jsonOf(await api.invoke(ROUTES.browse, post(ROUTES.browse, {})))
+  assert.equal(payload.path, 'D:\\Shared\\FrommConnect')
+
+  const cancelled = await makeApi({ directoryPicker: { pick: async () => null } })
+  assert.equal((await jsonOf(await cancelled.api.invoke(ROUTES.browse, post(ROUTES.browse, {})))).cancelled, true)
+})
+
+test('the database password lives in the credential store, never in settings', async () => {
+  const { api, readStored } = await makeApi({ credentials: credentialStub() })
+  assert.equal((await jsonOf(await api.invoke(ROUTES.secret, get(ROUTES.secret)))).configured, false)
+
+  await jsonOf(await api.invoke(ROUTES.secret, post(ROUTES.secret, { value: 'hunter2-LAN' })))
+  assert.equal((await jsonOf(await api.invoke(ROUTES.secret, get(ROUTES.secret)))).configured, true)
+  assert.ok(!JSON.stringify(readStored()).includes('hunter2'), 'settings.json must not carry the password')
+
+  await jsonOf(await api.invoke(ROUTES.secret, post(ROUTES.secret, { clear: true })))
+  assert.equal((await jsonOf(await api.invoke(ROUTES.secret, get(ROUTES.secret)))).configured, false)
+})
+
+test('an empty password is not stored as a password', async () => {
+  const { api } = await makeApi({ credentials: credentialStub() })
+  const response = await api.invoke(ROUTES.secret, post(ROUTES.secret, { value: '   ' }))
+  assert.equal(response.status, 400)
+})
+
+test('testing a database with nothing named is refused, not attempted', async () => {
+  const { api } = await makeApi()
+  const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-database', settings: {} }))
+  assert.equal(response.status, 409)
+  assert.equal((await jsonOf(response)).code, 'not_configured')
+})
+
+test('the Setup tab is told how to group its fields', async () => {
+  const { api } = await makeApi()
+  const payload = await jsonOf(await api.invoke(ROUTES.settings, get(ROUTES.settings)))
+  assert.deepEqual(payload.settingGroups.map(group => group.id),
+    ['documents', 'ai', 'paths', 'database', 'sync'])
+  assert.ok(payload.settingsFields.every(field => payload.settingGroups.some(group => group.id === field.group)),
+    'every field belongs to a section the renderer draws')
 })

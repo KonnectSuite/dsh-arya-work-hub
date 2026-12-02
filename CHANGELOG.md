@@ -6,6 +6,12 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 ## [Unreleased]
 
+### Added
+
+- **The Setup tab is a real form now.** Fields are grouped into Documents, Model, Folders, Team database and Sync; provider and model are dropdowns fed by AryaCode's model service instead of free text; folder fields have a **Browse…** button that opens the Windows picker through the Host (`/api/frommconnect.browse`); numbers are bounded; the payment schedule and terms are text areas.
+- **A team database can be configured.** *Shared server* mode points the hub at SQL Server or PostgreSQL on the LAN: server, port, database, user, schema and encryption, with a **Test connection** button that reports the server's version and edition and says which part failed. `lib/dbconn.js` shells out to `sqlcmd`/`psql`, so no database driver is installed and Windows authentication works. The password lives in the credential store (`/api/frommconnect.secret`), never in `settings.json` and never in a response.
+- Local mode is still the default and never depends on the server being up. The tab states plainly that a configured server is not yet in use — records keep going to the local file until store-and-forward sync ships, rather than letting the mode selector imply otherwise.
+
 ### Changed
 
 - **The page reads like a register, not a form.** A list row is now one line — the number in a monospace column, the customer, the facts, then the status and the actions — instead of the chip stacked above two icon buttons. Cards are white with a hairline border and a quiet shadow, the type scale is one step larger, inputs and buttons share a height, and the sidebar marks the current section with an olive rule taken from the mark.

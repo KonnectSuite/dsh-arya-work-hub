@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 
 import {
-  DEFAULTS, BOUNDS, SETTING_FIELDS, PLUGIN_ID, ROW_ID, SIDEBAR_ID,
+  DEFAULTS, BOUNDS, SETTING_FIELDS, SETTING_GROUPS, PLUGIN_ID, ROW_ID, SIDEBAR_ID,
   expandPath, normalizeSettings, resolveTemplate, settingsFile
 } from '../lib/settings.js'
 
@@ -106,13 +106,49 @@ test('resolveTemplate takes an absolute name over the template folder', () => {
 
 test('every field the Setup tab renders has a default and a place in DEFAULTS', () => {
   // Without this, adding a row to SETTING_FIELDS silently produces an input that
-  // saves into a key normalizeSettings throws away.
+  // saves into a key normalizeSettings throws away, or one that lands in a
+  // section the renderer never draws.
+  const KINDS = ['text', 'textarea', 'number', 'path', 'choice', 'secret']
+  const groups = new Set(SETTING_GROUPS.map(group => group.id))
   for (const field of SETTING_FIELDS) {
     assert.ok(field.key, 'field has a key')
     assert.ok(field.label, `${field.key} has a label`)
-    assert.ok(['text', 'number', 'path'].includes(field.kind), `${field.key} has a known kind`)
+    assert.ok(KINDS.includes(field.kind), `${field.key} has a known kind`)
+    assert.ok(groups.has(field.group), `${field.key} belongs to a group the Setup tab draws`)
     assert.ok(Object.hasOwn(DEFAULTS, field.key), `${field.key} exists in DEFAULTS`)
+    if (field.kind === 'choice') {
+      assert.ok(field.options?.length || field.optionsFrom, `${field.key} offers options`)
+    }
   }
+})
+
+test('the folder fields the Setup tab renders offer a Browse button', () => {
+  // pythonPath is the one folder that must stay typed: a chooser cannot point
+  // at an interpreter file, only at a folder.
+  for (const field of SETTING_FIELDS.filter(entry => entry.kind === 'path')) {
+    const expected = field.key !== 'pythonPath'
+    assert.equal(field.browse !== false, expected, `${field.key} browse state`)
+  }
+})
+
+test('the database fields default to a local database that always works', () => {
+  const settings = normalizeSettings({}, { home: HOME })
+  assert.equal(settings.dbMode, 'local')
+  assert.equal(settings.dbDriver, 'sqlserver')
+  assert.equal(settings.dbPort, '')
+  assert.equal(settings.dbEncrypt, true)
+  assert.equal(settings.syncEnabled, true)
+
+  const server = normalizeSettings({ dbMode: 'server', dbServer: 'tcp:shop-sql', dbPort: 14330 }, { home: HOME })
+  assert.equal(server.dbMode, 'server')
+  assert.equal(server.dbServer, 'shop-sql', 'a pasted tcp: prefix is stripped')
+  assert.equal(server.dbPort, '14330', 'the port is kept as text so a blank field stays blank')
+
+  assert.equal(normalizeSettings({ dbMode: 'sideways' }, { home: HOME }).dbMode, 'local')
+  assert.equal(normalizeSettings({ dbPort: 'not a port' }, { home: HOME }).dbPort, '')
+  // Bounded like every other number: the clamp is visible in the field on the
+  // next render, so a mistyped port cannot silently reach a different server.
+  assert.equal(normalizeSettings({ dbPort: 99999 }, { home: HOME }).dbPort, String(BOUNDS.dbPort.max))
 })
 
 test('every numeric field declares the bounds it is clamped to', () => {

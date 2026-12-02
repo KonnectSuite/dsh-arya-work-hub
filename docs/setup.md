@@ -73,7 +73,7 @@ Each candidate is **actually executed** (`python -I -c "import sys; print(sys.ve
 
 ## 3. Settings
 
-Same tab, below the table. Everything here is a text field or a number — no YAML to hand-edit.
+Same tab, below the table. The fields are grouped the way the work is: **Documents**, **Model**, **Folders**, **Team database**, **Sync**.
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -83,14 +83,36 @@ Same tab, below the table. Everything here is a text field or a number — no YA
 | Quote prefix | `FC-Q` | Quote numbers become `FC-Q-2026-014` |
 | Payment schedule | 50/50 kickoff/completion | Written verbatim into the quote |
 | Terms | `Net 30 days from invoice date` | Written verbatim into the quote |
-| Provider / model | empty | Empty means "use whatever model this chat is using". Pin a pair only if you want to force one. |
+| Provider / model | empty | Both are dropdowns fed by AryaCode's model service. Empty means "use whatever model this chat is using" — pin a pair only to force one. |
 | Max tokens | 4096 | Bump for long quotes |
-| Python path | empty | Leave empty to auto-detect |
-| Template / Output / Data folders | under `~/.dsh-frommconnect` | Absolute paths, `~` accepted |
+| Template / Output / Data folders | under `~/.dsh-frommconnect` | Absolute paths, `~` accepted. **Browse…** opens the Windows folder picker. |
+| Python path | empty | Leave empty to auto-detect. Typed only, because a chooser cannot point at a file |
 
 Payment terms and the billing entity come from **settings, never from the model** — a language model has no business deciding when an invoice is due.
 
 Settings are saved to `~/.dsh-frommconnect/settings.json`. Changing folders takes effect after a page reload.
+
+### The team database
+
+Out of the box every machine keeps its own `hub.sqlite` under its own `~/.dsh-frommconnect/data`. That always works, and it is what you get if you never touch this section.
+
+To share one list, set **Where records live** to *Shared server*, then:
+
+1. **Server type** — SQL Server or PostgreSQL.
+2. **Server** — for SQL Server, `SHOP-SQL` or `SHOP-SQL\SQLEXPRESS` exactly as it appears in SQL Server Management Studio. For PostgreSQL, the host name.
+3. **Database** — the one database every workstation points at. Create it once, on the server.
+4. **User name** — leave it blank to sign in as the Windows account (SQL Server only, and the normal case on a domain).
+5. **Password** — only when a user name is set. It goes to this computer's credential store, never into `settings.json`, and it is never sent back to the page.
+6. **Test connection** — proves the whole path and says what is on the other end (version and edition). **List databases** shows what that account can see.
+
+The test runs against what is on screen, so you can try a server before saving it.
+
+Two things worth knowing:
+
+- **Encryption** defaults to *Yes*. Turn it off only for a server on your own LAN with a self-signed certificate; that is what the *No* option is for, and the row under the button says so when it is the problem.
+- **No drivers are installed.** The plugin calls `sqlcmd` or `psql`, which are already on a machine that administers that database. If the tool is missing the test says so instead of failing quietly.
+
+**This section configures the connection; it does not yet exchange records.** Until store-and-forward sync ships, a record is still written to this computer's `hub.sqlite`, whatever the mode says — the Setup tab prints that reminder under the buttons rather than pretending otherwise. The value of configuring it now is that the connection is proven before any work depends on it.
 
 ## 4. First run
 

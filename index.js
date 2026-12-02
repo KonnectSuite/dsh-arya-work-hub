@@ -21,10 +21,11 @@ import { AiError, jsonCompletion, resolveRoute, streamText } from './lib/ai.js'
 import { openDb, kindDir } from './lib/db.js'
 import { buildDependencyReport } from './lib/deps.js'
 import { DocxError, fill as fillDocx, outline as outlineDocx, runScript, toPdf } from './lib/docx.js'
+import { SECRET_REF, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
-import { PLUGIN_ID, ROW_ID, SETTING_FIELDS, normalizeSettings, resolveTemplate, settingsFile } from './lib/settings.js'
+import { PLUGIN_ID, ROW_ID, SETTING_FIELDS, SETTING_GROUPS, normalizeSettings, resolveTemplate, settingsFile } from './lib/settings.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE = path.join(HERE, 'package.json')
@@ -55,6 +56,9 @@ export const ROUTES = Object.freeze({
   timeExport: '/api/frommconnect.time.export',
   file: '/api/frommconnect.file',
   diagnostics: '/api/frommconnect.diagnostics',
+  options: '/api/frommconnect.options',
+  browse: '/api/frommconnect.browse',
+  secret: '/api/frommconnect.secret',
   action: '/api/frommconnect.action'
 })
 
@@ -453,7 +457,11 @@ export function createApi(options = {}) {
       connection: options.connection !== undefined && options.connection !== null,
       llm: Boolean(options.llm),
       officeToPdf: Boolean(options.officeToPdf),
-      providers: typeof options.llm?.listProviders === 'function' ? (options.providerCount ?? null) : null
+      providers: typeof options.llm?.listProviders === 'function' ? (options.providerCount ?? null) : null,
+      // The page must not promise a shared list before the exchange exists: a
+      // database can be configured and tested, but records still go to the
+      // local file until store-and-forward sync ships.
+      sync: false
     }
   }
 
@@ -469,6 +477,7 @@ export function createApi(options = {}) {
       plugin: { id: PLUGIN_ID, row: ROW_ID, version },
       settings: current,
       settingsFields: SETTING_FIELDS,
+      settingGroups: SETTING_GROUPS,
       // Kept for the timer's category list, which wants `{id,label,billable}`;
       // the editable master list is `lookups`.
       timeCategories: lookups.time_category.map(entry => ({
@@ -493,7 +502,7 @@ export function createApi(options = {}) {
   async function handleSettings(request) {
     if (request.method === 'GET') {
       const current = await settings()
-      return json({ ok: true, settings: current, settingsFields: SETTING_FIELDS })
+      return json({ ok: true, settings: current, settingsFields: SETTING_FIELDS, settingGroups: SETTING_GROUPS })
     }
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
     const payload = await body(request)
@@ -501,6 +510,105 @@ export function createApi(options = {}) {
     const next = await saveSettings(payload)
     pythonCache = null
     return json({ ok: true, settings: next })
+  }
+
+  // ------------------------------------------------------------------ options
+  //
+  // The provider and model fields are dropdowns, so the page needs the lists the
+  // Host already knows. Both are optional services: without `llm` the page falls
+  // back to a text field and says why.
+
+  function withDeadline(promise, ms, fallback) {
+    let timer
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => resolve(fallback), ms)
+    })
+    return Promise.race([promise, deadline]).finally(() => clearTimeout(timer))
+  }
+
+  async function handleOptions(request) {
+    const url = query(request)
+    const provider = url.searchParams.get('provider') ?? ''
+    const providers = []
+    const models = []
+    let note = ''
+    if (typeof options.llm?.listProviders !== 'function') {
+      note = 'No model service in this build.'
+    } else {
+      try {
+        const list = await withDeadline(options.llm.listProviders(), 4000, [])
+        for (const entry of Array.isArray(list) ? list : []) providers.push({ value: entry.id, label: entry.name || entry.id })
+      } catch (error) {
+        note = `Could not read the provider list: ${String(error?.message ?? error).slice(0, 120)}`
+      }
+    }
+    if (provider && typeof options.llm?.listModels === 'function') {
+      try {
+        const list = await withDeadline(options.llm.listModels(provider), 8000, [])
+        for (const entry of Array.isArray(list) ? list : []) models.push({ value: entry.id, label: entry.name || entry.id })
+      } catch (error) {
+        note = `Could not read models for ${provider}: ${String(error?.message ?? error).slice(0, 120)}`
+      }
+    }
+    return json({ ok: true, providers, models, note })
+  }
+
+  // ------------------------------------------------------------------- browse
+  //
+  // The Host owns the native folder chooser. A remote call cannot open one, so
+  // the page asks the route and the route asks the Host. When the service is
+  // absent the field stays a text input — typed paths still work.
+
+  async function handleBrowse(request) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
+    if (typeof options.directoryPicker?.pick !== 'function') {
+      return json({ error: 'This build has no folder chooser. Type the path instead.', code: 'no_picker' }, 501)
+    }
+    const controller = new AbortController()
+    // A native dialog waits on the operator, not on the network. Two minutes is
+    // long enough to browse and short enough that a dismissed window does not
+    // hold a request open until the page is closed.
+    const timer = setTimeout(() => controller.abort(), 120_000)
+    try {
+      const chosen = await options.directoryPicker.pick(controller.signal)
+      if (!chosen) return json({ ok: true, cancelled: true })
+      return json({ ok: true, path: chosen })
+    } catch (error) {
+      return json({ error: String(error?.message ?? error).slice(0, 200), code: 'picker' }, 500)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  // ------------------------------------------------------------------- secret
+  //
+  // The database password is never part of settings.json and never comes back
+  // through the API. The page learns only whether one is stored.
+
+  async function handleSecret(request) {
+    if (!options.credentials) return json({ ok: true, configured: false, writable: false, unsupported: true })
+    if (request.method === 'GET') {
+      try {
+        const info = await options.credentials.describe(SECRET_REF)
+        return json({ ok: true, configured: Boolean(info?.configured), writable: Boolean(info?.writable) })
+      } catch (error) {
+        return json({ ok: true, configured: false, writable: false, note: String(error?.message ?? error).slice(0, 120) })
+      }
+    }
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    try {
+      if (payload?.clear) {
+        await options.credentials.unset(SECRET_REF)
+        return json({ ok: true, configured: false })
+      }
+      const value = String(payload?.value ?? '')
+      if (!value.trim()) return badRequest('Type the password first.')
+      await options.credentials.set(SECRET_REF, value)
+      return json({ ok: true, configured: true })
+    } catch (error) {
+      return json({ error: String(error?.message ?? error).slice(0, 200), code: 'secret' }, 500)
+    }
   }
 
   // ---------------------------------------------------------------- timer
@@ -965,7 +1073,7 @@ export function createApi(options = {}) {
       dirs,
       git: await runtime.probeGit()
     })
-    return json({ ok: true, ...report, settingsFields: SETTING_FIELDS, settings: current })
+    return json({ ok: true, ...report, settingsFields: SETTING_FIELDS, settingGroups: SETTING_GROUPS, settings: current })
   }
 
   async function countProviders() {
@@ -979,6 +1087,22 @@ export function createApi(options = {}) {
   }
 
   // --------------------------------------------------------------- actions
+
+  /**
+   * The password for the database. Typed value first (the operator testing a
+   * connection they have not saved), then the credential store. Never settings.
+   */
+  async function databasePassword(typed) {
+    const given = String(typed ?? '')
+    if (given) return given
+    if (!options.credentials?.resolve) return ''
+    try {
+      const resolved = await options.credentials.resolve(SECRET_REF)
+      return resolved?.value ?? ''
+    } catch {
+      return ''
+    }
+  }
 
   async function handleAction(request) {
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
@@ -1058,6 +1182,33 @@ export function createApi(options = {}) {
           message: adopted ? `Linked ${adopted} file(s) already in the output folder.` : 'Every file in the output folder is already linked.'
         })
       }
+      case 'test-database': {
+        // The form may hold edits that are not saved yet, so the test runs
+        // against what the operator is looking at rather than what is stored.
+        const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))
+        if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
+        const password = await databasePassword(payload?.password)
+        const result = await testConnection(target, { password })
+        return json({
+          ok: result.ok,
+          target: {
+            driver: target.driver,
+            server: target.server,
+            port: target.port,
+            database: target.database || '(default)',
+            user: target.user || 'the Windows account',
+            schema: target.schema
+          },
+          ...result
+        })
+      }
+      case 'list-databases': {
+        const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))
+        if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
+        const password = await databasePassword(payload?.password)
+        const result = await listDatabases(target, { password })
+        return json({ ok: result.ok, ...result })
+      }
       case 'legacy-import': {
         const store = await db()
         return json({ ok: true, result: store.importLegacyJson({
@@ -1094,6 +1245,9 @@ export function createApi(options = {}) {
     [ROUTES.timeExport]: { methods: ['POST'], fetch: handleTimeExport },
     [ROUTES.file]: { methods: ['GET'], fetch: handleFile },
     [ROUTES.diagnostics]: { methods: ['GET'], fetch: handleDiagnostics },
+    [ROUTES.options]: { methods: ['GET'], fetch: handleOptions },
+    [ROUTES.browse]: { methods: ['POST'], fetch: handleBrowse },
+    [ROUTES.secret]: { methods: ['GET', 'POST'], fetch: handleSecret },
     [ROUTES.action]: { methods: ['POST'], fetch: handleAction }
   }
 
@@ -1145,7 +1299,12 @@ export async function apply(ctx, config) {
     connection: ctx.get('connection', false) ?? undefined,
     llm: ctx.get('llm', false) ?? undefined,
     officeToPdf: ctx.get('officeToPdf', false) ?? undefined,
-    agentDefaultModel: ctx.get('agentDefaultModel', false) ?? undefined
+    agentDefaultModel: ctx.get('agentDefaultModel', false) ?? undefined,
+    // Optional: a pass-by-reference Host may not carry either. The Setup tab
+    // degrades to a plain text field and a "type the password" path when they
+    // are absent, which is why neither is in `inject`.
+    credentials: ctx.get('credentials', false) ?? undefined,
+    directoryPicker: ctx.get('directoryPickerController', false) ?? undefined
   }
   const api = createApi(options)
 

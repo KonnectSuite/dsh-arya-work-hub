@@ -227,6 +227,25 @@ window.__ModuleLoader__.load({
       'setup.version': 'Version',
       'setup.openFolder': 'Open folder',
       'setup.legacy': 'Previous version records',
+      'setup.browse': 'Browse…',
+      'setup.noPicker': 'No folder chooser',
+      'setup.testModel': 'Test model',
+      'setup.noModel': 'No model',
+      'setup.noModelBody': 'Polishing notes and drafting quotes need a chat model. Pick a provider and a model below, or leave both blank to follow the chat.',
+      'setup.testDb': 'Test connection',
+      'setup.listDb': 'List databases',
+      'setup.listDbEmpty': 'The server answered with no databases.',
+      'setup.dbOk': 'Connected.',
+      'setup.dbFail': 'Not connected.',
+      'setup.password': 'Password',
+      'setup.passwordHint': 'Stored in this computer\'s credential store, never in settings.json.',
+      'setup.passwordSet': 'A password is stored on this computer. Type a new one to replace it.',
+      'setup.passwordUnsupported': 'This build has no credential store, so the password is asked for when it is used.',
+      'setup.savePassword': 'Remember password',
+      'setup.forgetPassword': 'Forget password',
+      'setup.passwordSaved': 'Password saved',
+      'setup.passwordCleared': 'Password forgotten',
+      'setup.syncPending': 'The server is configured and can be tested. Records are still saved to this computer\'s database — the exchange with the server is the next piece of work.',
 
       'state.ok': 'ready',
       'state.missing': 'missing',
@@ -367,6 +386,14 @@ window.__ModuleLoader__.load({
       '.fc-section{border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;padding:14px 15px;margin:0 0 14px;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(16,24,40,.04)}',
       '.fc-section>header{display:flex;align-items:center;gap:8px;margin:0 0 11px}',
       '.fc-section>header h3{margin:0}',
+      '.fc-inline{display:flex;gap:6px;align-items:center;min-width:0}',
+      '.fc-inline input{flex:1;min-width:0}',
+      '.fc-db{margin-top:11px;padding-top:11px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6);display:flex;flex-direction:column;gap:9px}',
+      '.fc-password{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:11px;padding-top:11px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6)}',
+      '.fc-probe{display:flex;flex-direction:column;gap:3px;border-radius:8px;padding:9px 11px;font-size:12px;background:var(--dsw-alias-bg-layer-1,#f7f7f8)}',
+      '.fc-probe.ok{border-left:3px solid #2f7d4f}',
+      '.fc-probe.bad{border-left:3px solid #b4423a}',
+      '.fc-probe p{margin:0;color:var(--dsw-alias-label-secondary,#5f6368)}',
       '.fc-crumbs{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0 0 7px}',
       '.fc-crumbs button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}',
       '.fc-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 4px}',
@@ -407,6 +434,9 @@ window.__ModuleLoader__.load({
       timeExport: 'api/frommconnect.time.export',
       file: 'api/frommconnect.file',
       diagnostics: 'api/frommconnect.diagnostics',
+      options: 'api/frommconnect.options',
+      browse: 'api/frommconnect.browse',
+      secret: 'api/frommconnect.secret',
       action: 'api/frommconnect.action'
     }
 
@@ -530,7 +560,8 @@ window.__ModuleLoader__.load({
       download: 'M12 4v11m0 0 4-4m-4 4-4-4M4 19h16',
       alert: 'M12 4 2.5 20h19ZM12 10v4m0 3h.01',
       external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
-      refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5'
+      refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5',
+      plug: 'M9 3v6M15 3v6M6.5 9h11v3a5.5 5.5 0 0 1-11 0Zm5.5 8.5V21'
     }
 
     function Icon({ name, size = 15 }) {
@@ -1786,12 +1817,24 @@ window.__ModuleLoader__.load({
 
     function SetupView({ state, toast, revision, bump }) {
       const diagnostics = useLoader(() => api(ROUTES.diagnostics), [revision])
+      const secret = useLoader(() => api(ROUTES.secret), [])
       const [form, setForm] = useState(null)
       const [busy, setBusy] = useState('')
+      const [password, setPassword] = useState('')
+      const [probe, setProbe] = useState(null)
 
       useEffect(() => {
         if (state?.settings && !form) setForm({ ...state.settings })
       }, [state, form])
+
+      // The provider list is fetched once; the model list again whenever the
+      // provider changes, because a model belongs to exactly one provider.
+      const providers = useLoader(() => api(ROUTES.options), [])
+      const models = useLoader(
+        () => api(`${ROUTES.options}?provider=${encodeURIComponent(form?.provider ?? '')}`),
+        [form?.provider])
+
+      const setValue = (key, value) => setForm(current => ({ ...current, [key]: value }))
 
       const saveSettings = async () => {
         setBusy('save')
@@ -1821,21 +1864,197 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const rows = diagnostics.value?.rows ?? []
+      // A native folder chooser lives in the Host, so the page asks the route
+      // for it. Typing the path still works when no chooser exists.
+      const browse = async key => {
+        setBusy(`browse:${key}`)
+        try {
+          const payload = await api(ROUTES.browse, { method: 'POST', body: {} })
+          if (payload?.path) setValue(key, payload.path)
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('setup.noPicker'), description: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const testDatabase = async () => {
+        setBusy('test-db')
+        setProbe(null)
+        try {
+          const payload = await api(ROUTES.action, {
+            method: 'POST', body: { action: 'test-database', settings: form, password }
+          })
+          setProbe({ ok: Boolean(payload.ok), message: payload.message, detail: payload.detail, target: payload.target })
+        } catch (caught) {
+          setProbe({ ok: false, message: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const listDatabases = async () => {
+        setBusy('list-db')
+        setProbe(null)
+        try {
+          const payload = await api(ROUTES.action, {
+            method: 'POST', body: { action: 'list-databases', settings: form, password }
+          })
+          const names = payload.databases ?? []
+          setProbe({
+            ok: Boolean(payload.ok),
+            message: payload.ok ? (names.length ? names.join(' · ') : t('setup.listDbEmpty')) : payload.message
+          })
+        } catch (caught) {
+          setProbe({ ok: false, message: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const savePassword = async () => {
+        if (!password.trim()) return
+        setBusy('secret')
+        try {
+          await api(ROUTES.secret, { method: 'POST', body: { value: password } })
+          setPassword('')
+          secret.setValue({ configured: true, writable: true })
+          toast.push({ title: t('setup.passwordSaved') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const forgetPassword = async () => {
+        setBusy('secret')
+        try {
+          await api(ROUTES.secret, { method: 'POST', body: { clear: true } })
+          secret.setValue({ configured: false, writable: true })
+          toast.push({ title: t('setup.passwordCleared') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const optionsFor = field => {
+        if (field.optionsFrom === 'providers') return providers.value?.providers ?? []
+        if (field.optionsFrom === 'models') return models.value?.models ?? []
+        return (field.options ?? []).map(option =>
+          (option && typeof option === 'object'
+            ? { value: option.value, label: option.label ?? titleWord(option.value) }
+            : { value: option, label: titleWord(option) }))
+      }
+
+      const control = field => {
+        const value = form?.[field.key] ?? ''
+        if (field.kind === 'textarea') {
+          return h(TextArea, { value, rows: 3, onChange: next => setValue(field.key, next) })
+        }
+        if (field.kind === 'choice' && field.boolean) {
+          return h(Select, {
+            value: value ? 'yes' : 'no',
+            options: field.options ?? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }],
+            onChange: next => setValue(field.key, next === 'yes')
+          })
+        }
+        if (field.kind === 'choice') {
+          return h(Select, {
+            value,
+            options: optionsFor(field),
+            blank: field.allowBlank ? (field.blankLabel ?? '') : undefined,
+            onChange: next => setValue(field.key, next)
+          })
+        }
+        if (field.kind === 'number') {
+          // A blank port must stay blank: Number('') is 0, and 0 is not a port.
+          return h(TextInput, {
+            value: value === '' || value === undefined ? '' : String(value),
+            type: 'number',
+            min: field.min,
+            max: field.max,
+            onChange: next => setValue(field.key, next === '' ? (field.nullable ? '' : value) : Number(next))
+          })
+        }
+        return field.kind === 'path'
+          ? h('div', { className: 'fc-inline' },
+            h(TextInput, { value, onChange: next => setValue(field.key, next), placeholder: field.placeholder }),
+            field.browse === false ? null : h(Button, {
+              icon: 'folder',
+              disabled: busy === `browse:${field.key}`,
+              onClick: () => browse(field.key)
+            }, t('setup.browse')))
+          : h(TextInput, { value, onChange: next => setValue(field.key, next), placeholder: field.placeholder })
+      }
+
+      const titleFor = key => t(key)
       const fields = state?.settingsFields ?? []
+      const groups = state?.settingGroups ?? []
+      const sections = groups.length
+        ? groups.map(group => ({ ...group, fields: fields.filter(field => field.group === group.id) }))
+        : [{ id: 'all', label: titleFor('setup.settings'), hint: '', fields }]
+
+      // Only offered in shared mode: a local database has no password, and a
+      // password field that does nothing is worse than no field at all.
+      const passwordRow = form?.dbMode === 'server'
+        ? h('div', { className: 'fc-password' },
+          h(Field, {
+            label: t('setup.password'),
+            hint: secret.value?.unsupported
+              ? t('setup.passwordUnsupported')
+              : secret.value?.configured ? t('setup.passwordSet') : t('setup.passwordHint')
+          }, h(TextInput, {
+            type: 'password',
+            value: password,
+            placeholder: secret.value?.configured ? '••••••••' : '',
+            onChange: setPassword
+          })),
+          h('div', { className: 'fc-actions tight' },
+            h(Button, {
+              disabled: !password.trim() || busy === 'secret',
+              onClick: savePassword
+            }, t('setup.savePassword')),
+            secret.value?.configured
+              ? h(Button, { kind: 'ghost', disabled: busy === 'secret', onClick: forgetPassword }, t('setup.forgetPassword'))
+              : null))
+        : null
+
+      const databaseRow = form?.dbMode === 'server'
+        ? h('div', { className: 'fc-db' },
+          state?.features?.sync === false
+            ? h('p', { className: 'fc-hint' }, t('setup.syncPending'))
+            : null,
+          h('div', { className: 'fc-actions tight' },
+            h(Button, {
+              kind: 'primary', icon: 'plug', disabled: busy === 'test-db', onClick: testDatabase
+            }, t('setup.testDb')),
+            h(Button, { icon: 'list', disabled: busy === 'list-db', onClick: listDatabases }, t('setup.listDb'))),
+          probe
+            ? h('div', { className: `fc-probe${probe.ok ? ' ok' : ' bad'}` },
+              h('b', null, probe.ok ? t('setup.dbOk') : t('setup.dbFail')),
+              probe.target ? h('span', { className: 'fc-status' }, `${probe.target.driver} · ${probe.target.server} · ${probe.target.database}`) : null,
+              h('p', null, probe.message ?? ''),
+              probe.detail ? h('span', { className: 'fc-status' }, probe.detail) : null)
+            : null)
+        : null
+
+      const rows = diagnostics.value?.rows ?? []
       const ACTION_LABELS = {
         'pip-install': t('setup.install'),
         'pip-upgrade': t('setup.upgrade'),
         're-detect': t('setup.redetect'),
         'restore-templates': t('setup.restore'),
-        'test-model': 'Test model'
+        'test-model': t('setup.testModel')
       }
 
       return h('div', null,
         h('h2', null, t('setup.title')),
         h('p', { className: 'fc-lede' }, t('setup.hint')),
         diagnostics.value?.features?.llm === false
-          ? h(Banner, { title: 'No model', children: 'Polish and quote drafting need a chat model. Set provider and model below.' }) : null,
+          ? h(Banner, { title: t('setup.noModel'), children: t('setup.noModelBody') }) : null,
         h('div', { className: 'fc-section' },
           h('header', null, h('h3', null, t('setup.dependencies')), h('span', { className: 'fc-spacer' }),
             h(Button, { kind: 'ghost', icon: 'refresh', onClick: () => { diagnostics.setValue(null); bump() } }, t('setup.diagnostics'))),
@@ -1859,17 +2078,21 @@ window.__ModuleLoader__.load({
                   : null)))))
               : h('p', { className: 'fc-hint' }, t('common.empty'))),
 
-        h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, t('setup.settings'))),
-          form ? h('div', { className: 'fc-fields' }, fields.map(field =>
-            h(Field, { key: field.key, label: field.label, hint: field.hint, wide: field.kind === 'path' },
-              h(TextInput, {
-                value: form[field.key] ?? '',
-                type: field.kind === 'number' ? 'number' : 'text',
-                onChange: value => setForm(current => ({ ...current, [field.key]: field.kind === 'number' ? Number(value) : value }))
-              })))) : null,
-          h('div', { className: 'fc-actions' },
-            h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save')))),
+        form ? sections.map(section => h('div', { key: section.id, className: 'fc-section' },
+          h('header', null, h('h3', null, section.label),
+            section.hint ? h('span', { className: 'fc-status' }, section.hint) : null),
+          h('div', { className: 'fc-fields' }, section.fields.map(field => h(Field, {
+            key: field.key,
+            label: field.label,
+            hint: field.hint,
+            wide: field.wide || field.kind === 'textarea' || field.kind === 'path'
+          }, control(field)))),
+          section.id === 'ai' ? modelNote(providers, models, t) : null,
+          section.id === 'database' ? databaseRow : null,
+          section.id === 'database' && form?.dbMode === 'server' ? passwordRow : null)) : null,
+
+        h('div', { className: 'fc-actions' },
+          h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save'))),
 
         h('div', { className: 'fc-section' },
           h('header', null, h('h3', null, t('setup.paths'))),
@@ -1880,6 +2103,13 @@ window.__ModuleLoader__.load({
             h('dt', null, 'templates'), h('dd', { className: 'fc-mono' }, state?.settings?.templateDir ?? '—')),
           h('div', { className: 'fc-actions' },
             h(Button, { icon: 'folder', onClick: () => act({ action: 'open-folder', launch: true, folder: 'output' }) }, t('setup.openFolder')))))
+    }
+
+    /** One quiet line under the model fields, only when the lists could not load. */
+    function modelNote(providers, models, t) {
+      const note = providers.value?.note || models.value?.note
+      if (!note) return null
+      return h('p', { className: 'fc-hint' }, note)
     }
 
     /* ------------------------------------------------------------- the page */

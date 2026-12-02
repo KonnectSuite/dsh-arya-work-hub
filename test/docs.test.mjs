@@ -72,7 +72,7 @@ test('the tarball carries every file the plugin needs at runtime', () => {
   const required = [
     'index.js', 'client.js', 'cordis.patch.yml', 'icon.svg',
     'locale/en.json',
-    'lib/ai.js', 'lib/db.js', 'lib/deps.js', 'lib/docx.js', 'lib/ids.js', 'lib/lookups.js', 'lib/probe.js', 'lib/settings.js', 'lib/store.js',
+    'lib/ai.js', 'lib/db.js', 'lib/dbconn.js', 'lib/deps.js', 'lib/docx.js', 'lib/ids.js', 'lib/lookups.js', 'lib/probe.js', 'lib/settings.js', 'lib/store.js',
     'scripts/fc_docx.py', 'scripts/trace_logo.py',
     'templates/Service Report Template.docx', 'templates/Project Quote Template.docx',
     'branding/logo.svg', 'branding/logo-mark.png',
@@ -125,7 +125,7 @@ test('no real customer name appears in tracked source or docs', () => {
   const files = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'index.js', 'client.js',
     'scripts/fc_docx.py', 'scripts/trace_logo.py', 'docs/setup.md', 'docs/templates.md', 'docs/compatibility.md',
     'docs/workflow-service-calls.md', 'docs/workflow-quotes.md',
-    'lib/ids.js', 'lib/settings.js', 'lib/store.js', 'lib/deps.js', 'lib/ai.js', 'lib/docx.js', 'lib/probe.js', 'lib/db.js', 'lib/lookups.js',
+    'lib/ids.js', 'lib/settings.js', 'lib/store.js', 'lib/deps.js', 'lib/ai.js', 'lib/docx.js', 'lib/probe.js', 'lib/db.js', 'lib/dbconn.js', 'lib/lookups.js',
     'test/ids.test.mjs', 'test/settings.test.mjs', 'test/deps.test.mjs', 'test/api.test.mjs', 'test/docx.test.mjs']
   const offenders = []
   for (const file of files) {
