@@ -6,11 +6,15 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.2.0] — 2026-12-02
+
 ### Added
 
-- **The Setup tab is a real form now.** Fields are grouped into Documents, Model, Folders, Team database and Sync; provider and model are dropdowns fed by AryaCode's model service instead of free text; folder fields have a **Browse…** button that opens the Windows picker through the Host (`/api/frommconnect.browse`); numbers are bounded; the payment schedule and terms are text areas.
+- **Records travel between workstations through the shop's own database.** With *Shared server* mode and sync on, each save is written to this computer's `hub.sqlite` first and then exchanged with the server on the LAN — no tunnel and no cloud service, and the hub keeps working when the server is down. Conflicts settle last-writer-wins on `updated_at`; deletes travel as tombstones written by a trigger, so a delete made from any code path reaches every workstation; renaming a number retires the old one. `docs/sync.md` describes the model, the order of an exchange and what does not travel.
 - **A team database can be configured.** *Shared server* mode points the hub at SQL Server or PostgreSQL on the LAN: server, port, database, user, schema and encryption, with a **Test connection** button that reports the server's version and edition and says which part failed. `lib/dbconn.js` shells out to `sqlcmd`/`psql`, so no database driver is installed and Windows authentication works. The password lives in the credential store (`/api/frommconnect.secret`), never in `settings.json` and never in a response.
-- Local mode is still the default and never depends on the server being up. The tab states plainly that a configured server is not yet in use — records keep going to the local file until store-and-forward sync ships, rather than letting the mode selector imply otherwise.
+- **The Setup tab is a real form now.** Fields are grouped into Documents, Model, Folders, Team database and Sync; provider and model are dropdowns fed by AryaCode's model service instead of free text; folder fields have a **Browse…** button that opens the Windows picker through the Host (`/api/frommconnect.browse`); numbers are bounded; the payment schedule and terms are text areas. The database section carries **Sync now** and a line saying what the last exchange did.
 - **The database fields become choices once the server answers.** A successful **Test connection** also fetches what the server knows, and *Server*, *Database* and *Schema* switch from plain inputs to combo boxes: the SQL Server instances installed on this computer, every database the account can see, and the schemas inside the chosen one. They stay typeable, because a database that does not exist yet still has to be nameable and the shop server is usually on another machine. A wrong database name now says so and still fills the list, and **List databases** refills the choices without re-running the test. The instance list is read from the registry rather than `sqlcmd -L`, which broadcasts on the LAN and can stall.
 
 ### Changed
@@ -18,9 +22,14 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 - **The page reads like a register, not a form.** A list row is now one line — the number in a monospace column, the customer, the facts, then the status and the actions — instead of the chip stacked above two icon buttons. Cards are white with a hairline border and a quiet shadow, the type scale is one step larger, inputs and buttons share a height, and the sidebar marks the current section with an olive rule taken from the mark.
 - The top bar offers "New service call" and "New quote" only on the Overview; every list already has its own create button, so the header no longer repeats it.
 - The call editor's first card is "Job details" instead of repeating "Service calls", and the service-dates hint is one short line.
+- **The hub stores its records in SQLite instead of one JSON file per record**, with the same keys, newest-first lists and `updatedAt` stamps as before; the first start imports the records already in `data/` once, and the JSON files are left where they are. Lookups (service types, quote types, time categories) are stored per domain and are now shared, so two workstations can agree on them.
 
 ### Fixed
 
+- **A SQL Server exchange carried whole records in a file, not on the command line.** `sqlcmd -Q` splits a JSON payload's quotes into separate arguments, so every push failed on Windows; statements now go through `-i <file>` with `-f 65001`, and `psql` through `-f`. `-y 0` (full width) is passed only for the single-cell JSON reads, because `sqlcmd` refuses it together with `-h` and `-W`.
+- **Pulled rows were keyed the way the server spells them.** `parseRows` returned `updated_at`/`payload` while the applier read `updatedAt`, so every pulled row was rejected and a pull that "succeeded" moved no cursor. It now maps and parses the row, and normalises the `deleted` flag.
+- **A sync cursor could drop its tie-breaker**, because `text(at, {max: 40})` cut the key off the end of `"<stamp>|<key>"`; cursors are stored with `max: 300` and a batch edited in the same millisecond is no longer re-sent forever.
+- **The instance/key separator was a control character**, which `text()` turns into a space; lookups are keyed `domain|value` now, and a lookup key inside a statement no longer makes `sqlcmd` read it as an argument.
 - The row actions were invisible until the pointer was over the row, which is why rename and delete looked missing.
 - `.fc-row span{display:block}` also matched the right-hand cell, so the status chip and the two icon buttons stacked into a narrow column and every row grew to two lines.
 - **Both Word templates now print in one typeface.** The service report template carried the newer Office theme (Aptos) while the quote template pins Calibri, so one pack produced two differently set documents; `scripts/brand_templates.py` sets Calibri in the theme and in `Normal` for both, without putting a font on a single run, so the text stays editable.

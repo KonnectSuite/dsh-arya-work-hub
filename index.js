@@ -25,6 +25,7 @@ import { SECRET_REF, catalog, listDatabases, profileFromSettings, testConnection
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
+import { exchange as exchangeWithServer } from './lib/sync.js'
 import { PLUGIN_ID, ROW_ID, SETTING_FIELDS, SETTING_GROUPS, normalizeSettings, resolveTemplate, settingsFile } from './lib/settings.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -452,16 +453,42 @@ export function createApi(options = {}) {
     return pythonCache
   }
 
+  /** The last server exchange, kept for the page and the timer. */
+  let lastExchange = null
+  let lastAttempt = 0
+
+  /**
+   * One exchange with the shared server, and the only place that decides whether
+   * a failure is news: a workstation that has never reached the server shows the
+   * failure on its own Setup row, and the timer retries quietly.
+   */
+  async function runExchange(settingsNow, password = '') {
+    lastAttempt = Date.now()
+    const store = await db()
+    const exchangeOptions = {
+      db: store,
+      profile: settingsNow.database,
+      password,
+      device: os.hostname(),
+      timeoutMs: 20_000
+    }
+    try {
+      lastExchange = await exchangeWithServer(exchangeOptions)
+    } catch (error) {
+      lastExchange = { ok: false, at: new Date().toISOString(), message: `${error?.message || error}` }
+    }
+    return lastExchange
+  }
+
   function features() {
     return {
       connection: options.connection !== undefined && options.connection !== null,
       llm: Boolean(options.llm),
       officeToPdf: Boolean(options.officeToPdf),
       providers: typeof options.llm?.listProviders === 'function' ? (options.providerCount ?? null) : null,
-      // The page must not promise a shared list before the exchange exists: a
-      // database can be configured and tested, but records still go to the
-      // local file until store-and-forward sync ships.
-      sync: false
+      // The exchange exists since schema 3: records still go to the local file
+      // first, and travel to the shared server when it answers.
+      sync: true
     }
   }
 
@@ -488,6 +515,7 @@ export function createApi(options = {}) {
       lookups,
       stats: store.stats(),
       legacyImport: store.legacyImport ?? null,
+      lastExchange,
       // The real count, not a guess: the Setup banner reads this to decide
       // whether "no provider configured" is true, and a wrong answer here sends
       // users to fix something that is already fine.
@@ -1207,6 +1235,12 @@ export function createApi(options = {}) {
           ...result
         })
       }
+      case 'sync-now': {
+        if (current.dbMode !== 'server') return json({ error: 'Choose "Shared server" on the Setup tab first.', code: 'not_configured' }, 409)
+        const password = await databasePassword(payload?.password)
+        const result = await runExchange(current, password)
+        return json({ ok: Boolean(result?.ok), sync: result }, result?.ok ? 200 : 502)
+      }
       case 'database-catalog': {
         const target = profileFromSettings(normalizeSettings({ ...current, ...(payload?.settings ?? {}) }))
         if (!target) return json({ error: 'Choose "Shared server" and name the server first.', code: 'not_configured' }, 409)
@@ -1267,6 +1301,20 @@ export function createApi(options = {}) {
     routes: Object.keys(handlers),
     settings,
     saveSettings,
+    /**
+     * One quiet exchange with the shared server, or null when there is nothing
+     * to exchange. Called by the page timer; never throws.
+     */
+    async syncTick() {
+      const current = await settings()
+      if (current.dbMode !== 'server' || !current.syncEnabled) return null
+      const gap = Math.max(15, Number(current.syncSeconds) || 60) * 1000
+      if (lastAttempt && Date.now() - lastAttempt < gap) return null
+      return runExchange(current, await databasePassword(''))
+    },
+    get lastExchange() {
+      return lastExchange
+    },
     /** Close the database handle. Called from `apply`'s dispose. */
     close() {
       try {
@@ -1340,6 +1388,26 @@ export async function apply(ctx, config) {
   // broken data folder shows up as an error in the page rather than a plugin that
   // fails to load. Dispose closes it.
   ctx.effect(() => () => api.close(), 'frommconnect: database handle')
+
+  // The store-and-forward timer: every syncSeconds (at least 15), while the page
+  // is open, push what changed and pull what the others changed. A closed page
+  // keeps working; its next exchange catches up.
+  try {
+    const timer = setInterval(() => {
+      api.syncTick()?.catch?.(() => {})
+    }, 15_000)
+    timer.unref?.()
+    const first = setTimeout(() => {
+      api.syncTick()?.catch?.(() => {})
+    }, 5_000)
+    first.unref?.()
+    ctx.effect(() => () => {
+      clearInterval(timer)
+      clearTimeout(first)
+    }, 'frommconnect: exchange timer')
+  } catch (error) {
+    ctx.logger?.warn?.(`frommconnect-hub: exchange timer not started: ${error?.message ?? error}`)
+  }
 
   for (const [pathName, entry] of Object.entries(api.handlers)) {
     ctx.effect(() => ctx.connection.fetch.register({

@@ -44,7 +44,7 @@ test('an installed database gains the quote intake columns on open', async t => 
   db.saveQuote({ id: 'FC-Q-2026-002', customer: 'Acme Foods' })
   db.close()
 
-  // Rewind to what a 1.1.0 file looks like: no intake columns, version 1.
+  // Rewind to what a 1.1.0 file looks like: no intake columns, no tombstones, version 1.
   const raw = new DatabaseSync(file)
   raw.exec('ALTER TABLE quotes DROP COLUMN intake_notes')
   raw.exec('ALTER TABLE quotes DROP COLUMN intake_received_on')
@@ -53,7 +53,7 @@ test('an installed database gains the quote intake columns on open', async t => 
   raw.close()
 
   const migrated = openDb(file)
-  assert.equal(migrated.meta('schema_version'), '2')
+  assert.equal(migrated.meta('schema_version'), String(SCHEMA_VERSION))
   const quote = migrated.quote('FC-Q-2026-002')
   assert.equal(quote.intakeFrom, '')
   assert.equal(quote.intakeReceivedOn, '')

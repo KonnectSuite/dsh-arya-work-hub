@@ -54,15 +54,17 @@ test('the server spec keeps a named instance bare and adds a port only when it i
 })
 
 test('sqlcmd signs in as the Windows account unless a user is named', () => {
-  const integrated = sqlserverArgs(profile({ dbServer: 'shop-sql', dbName: 'FrommConnect' }), { query: 'SELECT 1' })
+  const integrated = sqlserverArgs(profile({ dbServer: 'shop-sql', dbName: 'FrommConnect' }), { queryFile: 'q.sql' })
   assert.ok(integrated.includes('-E'), 'integrated auth by default')
   assert.ok(!integrated.includes('-U'), 'no user means no -U')
   assert.ok(integrated.includes('-N'), 'encryption on by default')
   assert.equal(integrated[integrated.indexOf('-d') + 1], 'FrommConnect')
-  assert.equal(integrated[integrated.indexOf('-Q') + 1], 'SELECT 1')
+  // The statement goes in a file: a command line cannot carry JSON's quotes.
+  assert.equal(integrated[integrated.indexOf('-i') + 1], 'q.sql')
+  assert.ok(!integrated.includes('-Q'), 'no statement on the command line')
   assert.ok(integrated.includes('-b'), 'a failed statement must set the exit code')
 
-  const named = sqlserverArgs(profile({ dbServer: 'shop-sql', dbUser: 'svc_fromm' , dbEncrypt: false }), { query: 'SELECT 1' })
+  const named = sqlserverArgs(profile({ dbServer: 'shop-sql', dbUser: 'svc_fromm' , dbEncrypt: false }), { queryFile: 'q.sql' })
   assert.equal(named[named.indexOf('-U') + 1], 'svc_fromm')
   assert.ok(!named.includes('-E'), 'a named user replaces integrated auth')
   assert.ok(!named.includes('-N'), 'encryption can be turned off for a self-signed LAN certificate')
@@ -76,17 +78,17 @@ test('an empty database means "none", not "the configured one"', () => {
   // The retry after "cannot open database" has to run without a database at
   // all, so '' must not fall back to the profile's name — and undefined must.
   const settings = profile({ dbServer: 'shop-sql', dbName: 'FrommConnect' })
-  assert.ok(sqlserverArgs(settings, { query: 'SELECT 1' }).includes('-d'))
-  assert.ok(!sqlserverArgs(settings, { query: 'SELECT 1', database: '' }).includes('-d'))
-  assert.ok(!postgresArgs({ ...settings, driver: 'postgres' }, { query: 'SELECT 1', database: '' }).includes('-d'))
+  assert.ok(sqlserverArgs(settings, { queryFile: 'q.sql' }).includes('-d'))
+  assert.ok(!sqlserverArgs(settings, { queryFile: 'q.sql', database: '' }).includes('-d'))
+  assert.ok(!postgresArgs({ ...settings, driver: 'postgres' }, { queryFile: 'q.sql', database: '' }).includes('-d'))
 })
 
 test('psql gets the password through the environment, not the command line', () => {
-  const args = postgresArgs(profile({ dbDriver: 'postgres', dbServer: 'shop-pg', dbName: 'frommconnect', dbUser: 'svc_fromm' }), { query: 'SELECT 1' })
+  const args = postgresArgs(profile({ dbDriver: 'postgres', dbServer: 'shop-pg', dbName: 'frommconnect', dbUser: 'svc_fromm' }), { queryFile: 'q.sql' })
   assert.equal(args[args.indexOf('-h') + 1], 'shop-pg')
   assert.equal(args[args.indexOf('-p') + 1], '5432')
   assert.equal(args[args.indexOf('-U') + 1], 'svc_fromm')
-  assert.equal(args[args.indexOf('-c') + 1], 'SELECT 1')
+  assert.equal(args[args.indexOf('-f') + 1], 'q.sql')
   assert.ok(args.includes('-w'), 'never sit at an interactive password prompt')
   assert.ok(!args.some(argument => /password/i.test(argument)))
 })

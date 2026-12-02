@@ -114,9 +114,14 @@ Records live in one SQLite database (`node:sqlite`, WAL) so a record and its not
 
 Nothing in `output/` is ever deleted by the plugin: a report or quote stays where it was written, and the record only holds a pointer to it. On the first start after an upgrade, files already in `output/` are matched to records by their names, so a v1.0.0 report shows up under its call again.
 
+### Several workstations
+
+Local mode is the default: one machine, one database, no server. Point Setup at a SQL Server or PostgreSQL on the LAN and each workstation keeps writing to its own `hub.sqlite` first, then exchanges records with that server when it answers — the shop keeps working when the server does not, and no tunnel or cloud service is involved. Conflicts resolve last-writer-wins, deletes travel as tombstones, and documents stay on the machine that generated them. [docs/sync.md](docs/sync.md) has the details.
+
 ## Documentation
 
-- [docs/setup.md](docs/setup.md) — installing, dependencies, the install buttons, folders, model choice
+- [docs/setup.md](docs/setup.md) — installing, dependencies, the install buttons, folders, model choice, the team database
+- [docs/sync.md](docs/sync.md) — how records travel between workstations, conflicts, deletes, what does not travel
 - [docs/templates.md](docs/templates.md) — editing or replacing the Word templates, what the filler matches on
 - [docs/compatibility.md](docs/compatibility.md) — AryaCode / DSH versions, Node, Python, Windows notes
 - [docs/workflow-service-calls.md](docs/workflow-service-calls.md) — the field process from arrival to signed report

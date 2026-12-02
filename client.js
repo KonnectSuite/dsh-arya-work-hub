@@ -245,7 +245,12 @@ window.__ModuleLoader__.load({
       'setup.forgetPassword': 'Forget password',
       'setup.passwordSaved': 'Password saved',
       'setup.passwordCleared': 'Password forgotten',
-      'setup.syncPending': 'The server is configured and can be tested. Records are still saved to this computer\'s database — the exchange with the server is the next piece of work.',
+      'setup.syncNow': 'Sync now',
+  'setup.syncDone': 'In step with the server',
+  'setup.syncFail': 'Not in step',
+  'setup.syncCount': '{out} went out · {in} came in',
+  'setup.syncNever': 'No exchange yet on this computer.',
+  'setup.syncPending': 'Records are saved here first and travel to the server when it answers.',
       'setup.dbListHint': 'Test the connection and the server\'s databases, schemas and installed instances become suggestions in the fields above. They stay typeable: a database you have not created yet still has to be nameable.',
       'setup.dbLoaded': '{dbs} database(s) and {schemas} schema(s) loaded into the fields above.',
 
@@ -1849,6 +1854,9 @@ window.__ModuleLoader__.load({
       // free-text fields become choices. Null means "not asked yet", which is
       // different from "asked, nothing there".
       const [catalog, setCatalog] = useState(null)
+      // The last exchange this page knows about: the state's copy on load, then
+      // whatever the last press of "Sync now" answered.
+      const [lastSync, setLastSync] = useState(null)
 
       useEffect(() => {
         if (state?.settings && !form) setForm({ ...state.settings })
@@ -1886,6 +1894,27 @@ window.__ModuleLoader__.load({
           bump()
         } catch (caught) {
           toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      // The exchange answers with its own report, so it gets its own handler
+      // instead of the generic one: "0 records" is an answer, not a failure.
+      const runSync = async () => {
+        setBusy('sync-now')
+        try {
+          const payload = await api(ROUTES.action, { method: 'POST', body: { action: 'sync-now', password } })
+          setLastSync(payload)
+          toast.push({
+            tone: payload.ok ? 'ok' : 'error',
+            title: payload.ok ? t('setup.syncDone') : t('setup.syncFail'),
+            description: payload.message ?? ''
+          })
+          bump()
+        } catch (caught) {
+          setLastSync({ ok: false, message: caught.message })
+          toast.push({ tone: 'error', title: t('setup.syncFail'), description: caught.message })
         } finally {
           setBusy('')
         }
@@ -2082,9 +2111,6 @@ window.__ModuleLoader__.load({
 
       const databaseRow = form?.dbMode === 'server'
         ? h('div', { className: 'fc-db' },
-          state?.features?.sync === false
-            ? h('p', { className: 'fc-hint' }, t('setup.syncPending'))
-            : null,
           catalog ? null : h('p', { className: 'fc-hint' }, t('setup.dbListHint')),
           h('div', { className: 'fc-actions tight' },
             h(Button, {
@@ -2104,6 +2130,30 @@ window.__ModuleLoader__.load({
                 : null)
             : null)
         : null
+
+      // The exchange is a button here as well as a timer: an operator who has
+      // just saved a call should be able to push it without waiting.
+      const syncRow = h('div', { className: 'fc-db' },
+        h('p', { className: 'fc-hint' }, t('setup.syncPending')),
+        h('div', { className: 'fc-actions tight' },
+          h(Button, {
+            icon: 'refresh',
+            disabled: busy === 'sync-now' || form?.dbMode !== 'server',
+            onClick: runSync
+          }, t('setup.syncNow'))),
+        (() => {
+          const report = lastSync ?? state?.lastExchange
+          if (!report) return h('p', { className: 'fc-hint' }, t('setup.syncNever'))
+          return h('div', { className: `fc-probe${report.ok ? ' ok' : ' bad'}` },
+            h('b', null, report.ok ? t('setup.syncDone') : t('setup.syncFail')),
+            report.at ? h('span', { className: 'fc-status' }, new Date(report.at).toLocaleString()) : null,
+            h('p', null, report.message ?? ''),
+            report.ok
+              ? h('span', { className: 'fc-status' }, t('setup.syncCount')
+                .replace('{out}', String(report.pushed ?? 0))
+                .replace('{in}', String(report.pulled ?? 0)))
+              : null)
+        })())
 
       const rows = diagnostics.value?.rows ?? []
       const ACTION_LABELS = {
@@ -2153,7 +2203,8 @@ window.__ModuleLoader__.load({
           }, control(field)))),
           section.id === 'ai' ? modelNote(providers, models, t) : null,
           section.id === 'database' ? databaseRow : null,
-          section.id === 'database' && form?.dbMode === 'server' ? passwordRow : null)) : null,
+          section.id === 'database' && form?.dbMode === 'server' ? passwordRow : null,
+          section.id === 'sync' ? syncRow : null)) : null,
 
         h('div', { className: 'fc-actions' },
           h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save'))),
