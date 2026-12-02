@@ -2,11 +2,22 @@
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow Semantic Versioning.
 
-The public contract of this plugin is: the package name `@aryacode/dsh-arya-frommconnect-hub`, the cordis row id `frommconnect-hub`, the sidebar and main-panel id `frommconnect`, the settings keys in `lib/settings.js`, the template placeholder labels documented in `docs/templates.md`, the record shapes served by `/api/frommconnect.*`, and the HTTP routes themselves. Changing any of those is a major version.
+The public contract of this plugin is: the package name `@aryacode/dsh-arya-work-hub`, the cordis row id `frommconnect-hub`, the sidebar and main-panel id `frommconnect`, the settings keys in `lib/settings.js`, the template placeholder labels documented in `docs/templates.md`, the record shapes served by `/api/frommconnect.*`, and the HTTP routes themselves. Changing any of those is a major version.
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [0.3.1] — 2026-12-02
+
+### Added
+
+- **The server's side of the story.** After every exchange the Sync section says how many records the server holds — customers, contacts, calls, quotes, lookups — and how many arrived but could not be applied. "0 came in" used to look the same whether the server never had the record or this computer refused it.
+- **The page keeps itself current.** The exchange timer runs on the Host, so a record another workstation pushed only appeared after a reload. The page now asks for the state again every twenty seconds while it is visible.
+
+### Fixed
+
+- A record pulled from the server that this computer cannot take — two workstations typing the same customer name, for instance — is counted as skipped and named in the report, instead of being dropped in silence while the exchange still reported success.
 
 ## [0.3.0] — 2026-12-02
 

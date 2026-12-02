@@ -259,6 +259,8 @@ window.__ModuleLoader__.load({
   'setup.syncDone': 'In step with the server',
   'setup.syncFail': 'Not in step',
   'setup.syncCount': '{out} went out · {in} came in',
+  'setup.syncServer': 'On the server: {list}',
+  'setup.syncSkipped': '{n} record(s) could not be applied: this computer already holds a record with the same name. Rename or delete that one, then sync again.',
   'setup.syncNever': 'No exchange yet on this computer.',
   'setup.syncPending': 'Records are saved here first and travel to the server when it answers.',
       'setup.dbListHint': 'Test the connection and the server\'s databases, schemas and installed instances become suggestions in the fields above. They stay typeable: a database you have not created yet still has to be nameable.',
@@ -2262,6 +2264,13 @@ window.__ModuleLoader__.load({
             h('b', null, report.ok ? t('setup.syncDone') : t('setup.syncFail')),
             report.at ? h('span', { className: 'fc-status' }, new Date(report.at).toLocaleString()) : null,
             h('p', null, report.message ?? ''),
+            report.skipped
+              ? h('p', null, t('setup.syncSkipped').replace('{n}', String(report.skipped)))
+              : null,
+            report.server
+              ? h('span', { className: 'fc-status' }, t('setup.syncServer').replace('{list}',
+                Object.entries(report.server).map(([key, value]) => `${value} ${key}`).join(' · ')))
+              : null,
             report.ok
               ? h('span', { className: 'fc-status' }, t('setup.syncCount')
                 .replace('{out}', String(report.pushed ?? 0))
@@ -2378,6 +2387,24 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => { load() }, [load, revision])
+
+      // The exchange timer runs on the Host, so a record another workstation
+      // pushed only appears here when the page asks again. Twenty seconds is
+      // quick enough to trust and slow enough to stay out of the way.
+      useEffect(() => {
+        const timer = setInterval(async () => {
+          if (document.hidden) return
+          try {
+            const payload = await api(ROUTES.state)
+            const before = JSON.stringify([state?.stats, state?.lastExchange?.at ?? ''])
+            const after = JSON.stringify([payload.stats, payload.lastExchange?.at ?? ''])
+            if (before !== after) setState(payload)
+          } catch {
+            // A poll that fails is not worth a banner; the next one will say.
+          }
+        }, 20_000)
+        return () => clearInterval(timer)
+      }, [state?.stats, state?.lastExchange?.at])
 
       const open = useCallback((nextTab, id = null) => {
         setTab(nextTab)

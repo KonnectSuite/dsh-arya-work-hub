@@ -223,6 +223,34 @@ test('a local delete becomes a tombstone that travels', async (t) => {
   assert.equal(afterRevival.at(-1).deleted, false)
 })
 
+test('a pulled record this computer cannot take is counted and named, not swallowed', async (t) => {
+  const db = await tempDb(t)
+  // Two workstations typed the same customer name, so the unique index keeps only one.
+  db.createCustomer({ name: 'Riverbend Packaging Co.' })
+  const pulled = {
+    id: 'cus-from-the-other-laptop',
+    payload: { id: 'cus-from-the-other-laptop', name: 'Riverbend Packaging Co.' },
+    updated_at: '2026-12-02T14:23:43.994Z',
+    deleted: false
+  }
+  const query = async (profile, { query: sql, raw }) => {
+    if (raw) return { ok: true, stdout: sql.includes('fc_customers') ? JSON.stringify([pulled]) : '[]' }
+    if (sql.includes('COUNT(*)')) {
+      return { ok: true, rows: [['customers', '1'], ['contacts', '0'], ['calls', '2'], ['quotes', '1'], ['lookups', '23']] }
+    }
+    return { ok: true, rows: [] }
+  }
+
+  const result = await exchange({ db, profile: server, device: 'TEST-PC', query })
+  assert.equal(result.ok, true, result.message)
+  assert.equal(result.pulled, 0)
+  assert.equal(result.skipped, 1)
+  assert.match(result.message, /1 could not be applied/, result.message)
+  // "0 came in" alone would leave the operator guessing; the counts say the server has it.
+  assert.deepEqual(result.server, { customers: 1, contacts: 0, calls: 2, quotes: 1, lookups: 23 })
+  assert.equal(db.customers().length, 1)
+})
+
 test('a renamed quote leaves a tombstone for the number it abandoned', async (t) => {
   const db = await tempDb(t)
   db.saveQuote({ id: 'FC-Q-2026-901', customer: 'Example Automation' })
