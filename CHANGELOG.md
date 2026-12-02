@@ -6,6 +6,19 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-from
 
 ## [Unreleased]
 
+### Changed
+
+- **The page reads like a register, not a form.** A list row is now one line — the number in a monospace column, the customer, the facts, then the status and the actions — instead of the chip stacked above two icon buttons. Cards are white with a hairline border and a quiet shadow, the type scale is one step larger, inputs and buttons share a height, and the sidebar marks the current section with an olive rule taken from the mark.
+- The top bar offers "New service call" and "New quote" only on the Overview; every list already has its own create button, so the header no longer repeats it.
+- The call editor's first card is "Job details" instead of repeating "Service calls", and the service-dates hint is one short line.
+
+### Fixed
+
+- The row actions were invisible until the pointer was over the row, which is why rename and delete looked missing.
+- `.fc-row span{display:block}` also matched the right-hand cell, so the status chip and the two icon buttons stacked into a narrow column and every row grew to two lines.
+- **Both Word templates now print in one typeface.** The service report template carried the newer Office theme (Aptos) while the quote template pins Calibri, so one pack produced two differently set documents; `scripts/brand_templates.py` sets Calibri in the theme and in `Normal` for both, without putting a font on a single run, so the text stays editable.
+- **The templates carry the lockup**: the mark, the wordmark, the service lines and an olive rule in the header, `FrommConnect · Confidential` and live page numbers in the footer.
+
 ## [1.1.0] — 2026-12-02
 
 The register grew up: one SQLite file instead of loose JSON records, and a page that answers the questions people actually ask of a job.

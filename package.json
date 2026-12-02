@@ -37,6 +37,7 @@
     "client.js",
     "lib/",
     "scripts/fc_docx.py",
+    "scripts/brand_templates.py",
     "scripts/trace_logo.py",
     "templates/",
     "cordis.patch.yml",
