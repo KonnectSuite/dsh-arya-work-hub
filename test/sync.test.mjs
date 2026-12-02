@@ -265,6 +265,25 @@ test('re-sending offers every row again and leaves the pull watermarks alone', a
   assert.ok(db.syncChanges('calls', db.syncCursor('calls', 'push')).some(row => row.id === 'SC-2026-778'))
 })
 
+test('the echo of a delete this computer already made is not reported as a skip', async (t) => {
+  const db = await tempDb(t)
+  const gone = {
+    id: 'cus-already-gone',
+    payload: null,
+    updated_at: '2026-12-02T15:00:00.000Z',
+    deleted: true
+  }
+  const query = async (profile, { query: sql, raw }) => {
+    if (raw) return { ok: true, stdout: sql.includes('fc_customers') ? JSON.stringify([gone]) : '[]' }
+    return { ok: true, rows: [] }
+  }
+
+  const result = await exchange({ db, profile: server, device: 'TEST-PC', query })
+  assert.equal(result.ok, true)
+  assert.equal(result.skipped, 0, 'a tombstone with nothing to delete is a normal echo')
+  assert.doesNotMatch(result.message, /could not be applied/)
+})
+
 test('a renamed quote leaves a tombstone for the number it abandoned', async (t) => {
   const db = await tempDb(t)
   db.saveQuote({ id: 'FC-Q-2026-901', customer: 'Example Automation' })

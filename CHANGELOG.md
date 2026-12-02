@@ -8,6 +8,13 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 Nothing yet.
 
+## [0.3.4] — 2026-12-02
+
+### Fixed
+
+- **The counts are live records.** After deleting both test customers the report still said "On the server: 2 customers", because a delete travels as a marked row rather than a vanished one and the count included those markers. The report now counts rows that are still live.
+- **A delete's own echo is not a skip.** Syncing after a deletion pulled the tombstones back and reported "2 could not be applied" — the wording reserved for a name clash. A tombstone for a row this computer no longer has is the normal echo of its own delete and is now silent.
+
 ## [0.3.3] — 2026-12-02
 
 ### Fixed
