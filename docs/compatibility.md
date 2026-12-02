@@ -42,8 +42,8 @@ Two constraints worth knowing if you're reading the source or filing an issue:
 
 ## Upgrading AryaCode
 
-Nothing to do. On the next start the plugin re-probes Python, re-checks folders and templates, and the Setup tab reflects the new state. If a future AryaCode removes or renames one of the services above, the affected row goes red with a clear message instead of the page failing to load — every Host service is fetched lazily with `ctx.get(name, false)`.
+Nothing to do. On the next start the plugin re-probes Python, re-checks folders and templates, and the Setup section reflects the new state. If a future AryaCode removes or renames one of the services above, the affected row goes red with a clear message instead of the page failing to load — every Host service is fetched lazily with `ctx.get(name, false)`.
 
 ## Reporting an issue
 
-Include, in this order: AryaCode version, the Setup tab's dependency table (screenshot or copy), the exact action you took, and the message shown. If a document came out wrong, attach the generated `.docx` — it contains the warnings the filler produced. Customer records are plain JSON under `~/.dsh-frommconnect/data`; redact before attaching.
+Include, in this order: AryaCode version, the Setup section's dependency table (screenshot or copy), the exact action you took, and the message shown. If a document came out wrong, attach the generated `.docx` — it contains the warnings the filler produced. Customer records live in `~/.dsh-frommconnect/data/hub.sqlite`; copy the file and redact it before attaching. Nothing is transmitted automatically.

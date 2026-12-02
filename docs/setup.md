@@ -31,9 +31,9 @@ Then run `pnpm install` in that folder (or let AryaCode do it) and restart. **Bo
 
 **From a checkout** — useful when developing. Clone the repo, run `npm ci && npm test`, then add the absolute folder path as the dependency value instead of a git spec.
 
-## 2. Open the Setup tab
+## 2. Open the Setup section
 
-Sidebar → **FrommConnect** → **Setup**. This is the screen that answers "is this machine ready?" without opening a terminal.
+Sidebar → **FrommConnect** → **Setup** (the last section of the page). This is the screen that answers "is this machine ready?" without opening a terminal.
 
 ![Setup dependencies](assets/setup-dependencies.png)
 

@@ -1,5 +1,4 @@
-<!-- Raster assets (logo.png, app-icon.ico) are generated from logo-source.png via export_logo.py -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 298 298" fill="none">
-  <path fill="#9090A0" d="M 149 17 L 298 149 L 248 169 L 149 77 L 50 169 L 0 149 Z"/>
-  <path fill="#A09050" d="M 118 178 L 180 178 L 158 218 L 210 218 L 98 281 L 120 228 L 88 228 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none">
+  <path d="M 496.43 39.15 L 957.98 499.79 L 790.73 662.15 L 490.37 366.32 L 195.85 660.85 L 33.68 502.63 Z" fill="#9C9EA1"/>
+  <path d="M 493.76 462.28 L 695.05 662.5 L 593.99 765.76 L 654.65 947.68 L 449.93 743.32 L 489.26 688.52 L 374.98 582.04 Z" fill="#A1945D"/>
 </svg>

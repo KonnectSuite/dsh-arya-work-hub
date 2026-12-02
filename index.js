@@ -14,14 +14,16 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { AiError, jsonCompletion, resolveRoute, streamText } from './lib/ai.js'
+import { openDb, kindDir } from './lib/db.js'
 import { buildDependencyReport } from './lib/deps.js'
 import { DocxError, fill as fillDocx, outline as outlineDocx, runScript, toPdf } from './lib/docx.js'
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
-import { Records, ensureFolders, kindDir, readSettingsFile, writeSettingsFile } from './lib/store.js'
+import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
 import { PLUGIN_ID, ROW_ID, SETTING_FIELDS, normalizeSettings, resolveTemplate, settingsFile } from './lib/settings.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -39,6 +41,13 @@ export const ROUTES = Object.freeze({
   record: '/api/frommconnect.record',
   timer: '/api/frommconnect.timer',
   delete: '/api/frommconnect.delete',
+  rename: '/api/frommconnect.rename',
+  note: '/api/frommconnect.note',
+  customers: '/api/frommconnect.customers',
+  contacts: '/api/frommconnect.contacts',
+  lookups: '/api/frommconnect.lookups',
+  stats: '/api/frommconnect.stats',
+  document: '/api/frommconnect.document',
   polish: '/api/frommconnect.polish',
   report: '/api/frommconnect.report',
   quoteGenerate: '/api/frommconnect.quote.generate',
@@ -49,7 +58,11 @@ export const ROUTES = Object.freeze({
   action: '/api/frommconnect.action'
 })
 
-/** Billable/non-billable split follows the ConnectOps SOP §3.5/§9. */
+/**
+ * The seed categories, exported for the tests only. The live list lives in
+ * SQLite (`lookups` table, domain `time_category`) and is read through
+ * `state.timeCategories`, so an edited list is not fighting this constant.
+ */
 export const TIME_CATEGORIES = Object.freeze([
   { id: 'travel', label: 'Travel', billable: true },
   { id: 'labor-onsite', label: 'Labor — on site', billable: true },
@@ -175,9 +188,255 @@ export function createApi(options = {}) {
     return next
   }
 
-  async function records() {
+  // ------------------------------------------------------------------ data
+
+  /**
+   * The SQLite handle, opened once per API instance.
+   *
+   * The first open also imports a v0.0.x install's `data/calls/*.json` and
+   * `data/quotes/*.json` and parks that folder under `data/legacy-json/`, so an
+   * existing schedule survives the upgrade without a migration step the user has
+   * to know about.
+   */
+  let dbCache = null
+
+  async function db() {
+    if (dbCache) return dbCache
     const current = await settings()
-    return new Records({ dataDir: current.dataDir })
+    const instance = openDb(path.join(current.dataDir, 'hub.sqlite'))
+    try {
+      instance.legacyImport = instance.importLegacyJson({
+        callsDir: path.join(current.dataDir, 'calls'),
+        quotesDir: path.join(current.dataDir, 'quotes'),
+        archiveDir: path.join(current.dataDir, 'legacy-json')
+      })
+    } catch (error) {
+      instance.legacyImport = { error: String(error?.message ?? error).slice(0, 300) }
+    }
+    // Documents written by v1.0.0 live in the output folder but were only ever
+    // referenced from the JSON record, so the import has to re-link them by
+    // name or the record shows an empty Documents section.
+    try {
+      instance.adoptedDocuments = instance.adoptOutputs(current.outputDir)
+    } catch (error) {
+      instance.adoptedDocuments = { error: String(error?.message ?? error).slice(0, 300) }
+    }
+    dbCache = instance
+    return dbCache
+  }
+
+  async function handleRecords(request) {
+    const url = query(request)
+    const kind = kindDir(url.searchParams.get('kind') ?? 'call')
+    const search = url.searchParams.get('search') ?? ''
+    const store = await db()
+    const list = kind === 'calls' ? store.calls({ search }) : store.quotes({ search })
+    return json({ ok: true, kind, records: list, problems: [], stats: store.stats() })
+  }
+
+  async function handleRecord(request) {
+    if (request.method === 'GET') {
+      const url = query(request)
+      const kind = kindDir(url.searchParams.get('kind') ?? 'call')
+      const id = url.searchParams.get('id')
+      if (!parseId(id)) return badRequest('A record id like SC-2026-008 is required.')
+      const store = await db()
+      const record = kind === 'calls' ? store.call(id) : store.quote(id)
+      if (!record) return json({ error: `No ${kind} record with id ${id}.` }, 404)
+      return json({ ok: true, record })
+    }
+
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    if (!payload?.record) return badRequest('Expected {"record": {...}}.')
+    const kind = kindDir(payload.kind ?? 'call')
+    const store = await db()
+    const record = { ...payload.record }
+    const year = new Date(now()).getFullYear()
+
+    if (!record.id) {
+      const current = await settings()
+      const prefix = kind === 'calls' ? current.reportPrefix : current.quotePrefix
+      record.id = nextId({ prefix, year, existingIds: store.numbers(kind) })
+    } else if (!parseId(record.id)) {
+      return badRequest(`"${record.id}" is not a valid record id.`)
+    }
+
+    record.updatedAt = nowIso()
+    if (!record.createdAt) record.createdAt = record.updatedAt
+    try {
+      const saved = kind === 'calls'
+        ? store.saveCall(record, { expectedUpdatedAt: payload.expectedUpdatedAt })
+        : store.saveQuote(record, { expectedUpdatedAt: payload.expectedUpdatedAt })
+      return json({ ok: true, record: saved })
+    } catch (error) {
+      if (error.code === 'conflict') {
+        return json({ error: 'This record changed in another tab. Reload it before saving.', code: 'conflict' }, 409)
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Delete returns the whole record, not a boolean: the client offers "undo" for
+   * a few seconds by POSTing that same record back to the record route, which
+   * re-creates it with its notes, time and documents intact.
+   */
+  async function handleDelete(request) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
+    const payload = await body(request)
+    if (!parseId(payload?.id)) return badRequest('A record id is required.')
+    const kind = kindDir(payload.kind ?? 'call')
+    const store = await db()
+    const removed = kind === 'calls' ? store.deleteCall(payload.id) : store.deleteQuote(payload.id)
+    if (!removed) return json({ error: `No ${kind} record with id ${payload.id}.` }, 404)
+    return json({ ok: true, removed: true, record: removed })
+  }
+
+  async function handleRename(request) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
+    const payload = await body(request)
+    const kind = kindDir(payload?.kind ?? 'call')
+    if (!parseId(payload?.id)) return badRequest('A record id is required.')
+    const to = String(payload?.to ?? '').trim().toUpperCase()
+    if (!parseId(to)) return badRequest(`"${payload?.to}" is not a valid record id.`)
+    if (to === payload.id) return json({ ok: true, record: null, unchanged: true })
+    const store = await db()
+    try {
+      const record = kind === 'calls' ? store.renameCall(payload.id, to) : store.renameQuote(payload.id, to)
+      if (!record) return json({ error: `No ${kind} record with id ${payload.id}.` }, 404)
+      return json({ ok: true, record })
+    } catch (error) {
+      return badRequest(String(error?.message ?? error))
+    }
+  }
+
+  async function handleNote(request) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
+    const payload = await body(request)
+    if (!parseId(payload?.id)) return badRequest('A service call id is required.')
+    const store = await db()
+    if (payload.action === 'delete') {
+      const removed = store.deleteNote(payload.id, payload.noteId)
+      if (!removed) return json({ error: 'No such note.' }, 404)
+    } else {
+      const added = store.addNote(payload.id, payload.text)
+      if (!added) return badRequest('The note is empty, or the service call does not exist.')
+    }
+    const record = store.call(payload.id)
+    if (!record) return json({ error: `No service call with id ${payload.id}.` }, 404)
+    return json({ ok: true, record })
+  }
+
+  async function handleStats() {
+    const store = await db()
+    return json({ ok: true, stats: store.stats(), legacyImport: store.legacyImport ?? null })
+  }
+
+  // ------------------------------------------------------------ customers
+
+  async function handleCustomers(request) {
+    const store = await db()
+    if (request.method === 'GET') {
+      const url = query(request)
+      return json({ ok: true, customers: store.customers({ search: url.searchParams.get('search') ?? '' }) })
+    }
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    try {
+      if (payload?.action === 'delete') {
+        const removed = store.deleteCustomer(payload.id)
+        if (!removed) return json({ error: 'No such customer.' }, 404)
+        return json({ ok: true, removed })
+      }
+      if (payload?.action === 'update') {
+        const updated = store.updateCustomer(payload.id, payload.customer ?? {})
+        if (!updated) return json({ error: 'No such customer.' }, 404)
+        return json({ ok: true, customer: updated })
+      }
+      return json({ ok: true, customer: store.createCustomer(payload?.customer ?? {}) })
+    } catch (error) {
+      return badRequest(String(error?.message ?? error))
+    }
+  }
+
+  async function handleContacts(request) {
+    const store = await db()
+    if (request.method === 'GET') {
+      const url = query(request)
+      return json({ ok: true, contacts: store.contacts(url.searchParams.get('customer') ?? null) })
+    }
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    try {
+      if (payload?.action === 'delete') {
+        if (!store.deleteContact(payload.id)) return json({ error: 'No such contact.' }, 404)
+        return json({ ok: true, removed: true })
+      }
+      if (payload?.action === 'update') {
+        const updated = store.updateContact(payload.id, payload.contact ?? {})
+        if (!updated) return json({ error: 'No such contact.' }, 404)
+        return json({ ok: true, contact: updated })
+      }
+      return json({ ok: true, contact: store.createContact(payload?.contact ?? {}) })
+    } catch (error) {
+      return badRequest(String(error?.message ?? error))
+    }
+  }
+
+  async function handleLookups(request) {
+    const store = await db()
+    if (request.method === 'GET') {
+      const domain = query(request).searchParams.get('domain')
+      return json({ ok: true, lookups: domain ? { [domain]: store.lookups(domain) } : store.allLookups() })
+    }
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    try {
+      if (payload?.action === 'rename') {
+        const value = store.renameLookup(payload.domain, payload.value, payload.to)
+        if (!value) return badRequest(`"${payload.value}" is not on the ${payload.domain} list.`)
+        return json({ ok: true, value, lookups: store.allLookups() })
+      }
+      if (payload?.action === 'delete') {
+        const removed = store.deleteLookup(payload.domain, payload.value)
+        return json({ ok: true, removed, lookups: store.allLookups() })
+      }
+      const value = store.addLookup(payload?.domain, payload?.value, { label: payload?.label, meta: payload?.meta })
+      return json({ ok: true, value, lookups: store.allLookups() })
+    } catch (error) {
+      return badRequest(String(error?.message ?? error))
+    }
+  }
+
+  // ------------------------------------------------------------ documents
+
+  async function handleDocument(request) {
+    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
+    const payload = await body(request)
+    // Forgetting a document is a database edit, not a file operation: it must
+    // not be gated on the output folder, or the list could never be cleared
+    // after the files were moved away.
+    if (payload?.action === 'forget') {
+      if (!parseId(payload?.number)) return badRequest('A record id is required.')
+      const store = await db()
+      store.forgetDocument({ number: payload.number, base: payload.base, kind: payload.kind })
+      return json({ ok: true })
+    }
+    const current = await settings()
+    const outputRoot = path.resolve(current.outputDir)
+    const target = path.resolve(String(payload?.path ?? ''))
+    if (!target.startsWith(outputRoot + path.sep)) {
+      return json({ error: 'Only generated files in the output folder can be opened.', code: 'outside_output' }, 403)
+    }
+    if (!await existsFile(target)) return json({ error: `That file is gone: ${path.basename(target)}`, code: 'not_found' }, 404)
+    // Revealing a file is a desktop concern: the Host may be headless, so a
+    // failure here is a message with the path, never an error.
+    if (process.platform === 'win32') {
+      execFile('explorer.exe', ['/select,', target], { windowsHide: true }, () => {})
+      return json({ ok: true, message: 'Selected in Explorer.' })
+    }
+    return json({ ok: true, message: `Open this path: ${target}` })
   }
 
   /** The interpreter, probed (and cached per call) rather than guessed from PATH. */
@@ -203,12 +462,23 @@ export function createApi(options = {}) {
   async function handleState(request) {
     const current = await settings()
     const version = await fs.readFile(PACKAGE, 'utf8').then(text => JSON.parse(text).version).catch(() => '0.0.0')
+    const store = await db()
+    const lookups = store.allLookups()
     return json({
       ok: true,
       plugin: { id: PLUGIN_ID, row: ROW_ID, version },
       settings: current,
       settingsFields: SETTING_FIELDS,
-      timeCategories: TIME_CATEGORIES,
+      // Kept for the timer's category list, which wants `{id,label,billable}`;
+      // the editable master list is `lookups`.
+      timeCategories: lookups.time_category.map(entry => ({
+        id: entry.value,
+        label: entry.label,
+        billable: Boolean(entry.meta?.billable ?? true)
+      })),
+      lookups,
+      stats: store.stats(),
+      legacyImport: store.legacyImport ?? null,
       // The real count, not a guess: the Setup banner reads this to decide
       // whether "no provider configured" is true, and a wrong answer here sends
       // users to fix something that is already fine.
@@ -233,68 +503,6 @@ export function createApi(options = {}) {
     return json({ ok: true, settings: next })
   }
 
-  // --------------------------------------------------------------- records
-
-  async function handleRecords(request) {
-    const kind = kindDir(query(request).searchParams.get('kind') ?? 'call')
-    // Do NOT destructure to `records` here: this function's own scope would then
-    // shadow the `records()` store factory on the very statement that calls it, and
-    // the reference lands in that const's temporal dead zone (`Cannot access 'records'
-    // before initialization`). The carrier answers a throwing handler with an empty
-    // 400, which looks exactly like a routing problem. Keep the alias.
-    const { records: stored, problems } = await (await records()).list(kind)
-    return json({ ok: true, kind, records: stored, problems })
-  }
-
-  async function handleRecord(request) {
-    if (request.method === 'GET') {
-      const url = query(request)
-      const kind = kindDir(url.searchParams.get('kind') ?? 'call')
-      const id = url.searchParams.get('id')
-      if (!parseId(id)) return badRequest('A record id like SC-2026-008 is required.')
-      const record = await (await records()).get(kind, id)
-      if (!record) return json({ error: `No ${kind} record with id ${id}.` }, 404)
-      return json({ ok: true, record })
-    }
-
-    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
-    const payload = await body(request)
-    if (!payload?.record) return badRequest('Expected {"record": {...}}.')
-    const kind = kindDir(payload.kind ?? 'call')
-    const store = await records()
-    const record = { ...payload.record }
-    const year = new Date(now()).getFullYear()
-
-    if (!record.id) {
-      const current = await settings()
-      const prefix = kind === 'calls' ? current.reportPrefix : current.quotePrefix
-      const existing = await store.listIds(kind)
-      record.id = nextId({ prefix, year, existingIds: existing })
-    } else if (!parseId(record.id)) {
-      return badRequest(`"${record.id}" is not a valid record id.`)
-    }
-
-    record.updatedAt = nowIso()
-    if (!record.createdAt) record.createdAt = record.updatedAt
-    try {
-      const saved = await store.put(kind, record, { expectedUpdatedAt: payload.expectedUpdatedAt })
-      return json({ ok: true, record: saved })
-    } catch (error) {
-      if (error.code === 'conflict') {
-        return json({ error: 'This record changed in another tab. Reload it before saving.', code: 'conflict' }, 409)
-      }
-      throw error
-    }
-  }
-
-  async function handleDelete(request) {
-    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
-    const payload = await body(request)
-    if (!parseId(payload?.id)) return badRequest('A record id is required.')
-    const removed = await (await records()).remove(kindDir(payload.kind ?? 'call'), payload.id)
-    return json({ ok: true, removed })
-  }
-
   // ---------------------------------------------------------------- timer
 
   async function handleTimer(request) {
@@ -302,24 +510,27 @@ export function createApi(options = {}) {
     const payload = await body(request)
     if (!parseId(payload?.id)) return badRequest('A record id is required.')
     const kind = kindDir(payload.kind ?? 'call')
-    const store = await records()
-    const record = await store.get(kind, payload.id)
+    const store = await db()
+    const record = kind === 'calls' ? store.call(payload.id) : store.quote(payload.id)
     if (!record) return json({ error: `No ${kind} record with id ${payload.id}.` }, 404)
 
     const action = payload.action
     if (action === 'start') {
-      const category = TIME_CATEGORIES.find(entry => entry.id === payload.category) ?? TIME_CATEGORIES[1]
+      // The category must be one the list still knows: a running timer that
+      // references a renamed category would write an orphan onto the entry.
+      const known = store.lookups('time_category')
+      const category = known.find(entry => entry.value === payload.category) ?? known[1] ?? known[0]
+      if (!category) return json({ error: 'The time category list is empty. Add one in Setup → Lists.', code: 'no_category' }, 409)
       record.timer = {
         startedAt: nowIso(),
         startedAtMs: now(),
-        category: category.id,
-        billable: payload.billable ?? category.billable,
+        category: category.value,
+        billable: payload.billable ?? Boolean(category.meta?.billable ?? true),
         notes: typeof payload.notes === 'string' ? payload.notes : ''
       }
     } else if (action === 'stop') {
       const timer = record.timer
       if (!timer?.startedAtMs) return json({ error: 'No timer is running for this record.' }, 409)
-      const elapsedMs = now() - timer.startedAtMs
       record.timeEntries = Array.isArray(record.timeEntries) ? record.timeEntries : []
       record.timeEntries.push({
         id: `${payload.id}-t${record.timeEntries.length + 1}`,
@@ -338,8 +549,8 @@ export function createApi(options = {}) {
     }
 
     record.updatedAt = nowIso()
-    await store.put(kind, record)
-    return json({ ok: true, record })
+    const saved = kind === 'calls' ? store.saveCall(record) : store.saveQuote(record)
+    return json({ ok: true, record: saved })
   }
 
   // --------------------------------------------------------------- polish
@@ -409,8 +620,8 @@ export function createApi(options = {}) {
 
     const payload = await body(request)
     if (!parseId(payload?.id)) return badRequest('A service call id is required.')
-    const store = await records()
-    const record = await store.get('calls', payload.id)
+    const store = await db()
+    const record = store.call(payload.id)
     if (!record) return json({ error: `No service call with id ${payload.id}.` }, 404)
 
     const template = resolveTemplate(current, 'report')
@@ -442,12 +653,14 @@ export function createApi(options = {}) {
         tmpDir: current.outputDir
       })
       const files = [{ kind: 'docx', path: out }]
+      store.recordDraft({ number: record.id, base, files })
       let missingFonts = []
       if (options.officeToPdf) {
         const pdf = path.join(current.outputDir, `${base}.pdf`)
         try {
           const converted = await runtime.toPdf({ officeToPdf: options.officeToPdf, docxPath: out, pdfPath: pdf })
           files.push({ kind: 'pdf', path: pdf })
+          store.recordDraft({ number: record.id, base, files: [{ kind: 'pdf', path: pdf }] })
           missingFonts = converted.missingFonts ?? []
         } catch (error) {
           // A failed conversion must not lose the Word file that was written.
@@ -457,9 +670,6 @@ export function createApi(options = {}) {
         files.push({ kind: 'warning', message: 'No PDF converter in this Host; the Word draft was still written.' })
       }
 
-      record.files = [...(record.files ?? []).filter(file => file.base !== base), { base, out, files, at: nowIso() }]
-      record.updatedAt = nowIso()
-      await store.put('calls', record)
       return json({ ok: true, out, files, warnings: result.warnings ?? [], missingFonts })
     } catch (error) {
       return docxFailure(error)
@@ -511,8 +721,8 @@ export function createApi(options = {}) {
     if (!summary) return badRequest('A project summary is required — one or two sentences about the scope.')
     if (!parseId(payload?.id)) return badRequest('A quote id is required.')
 
-    const store = await records()
-    const record = await store.get('quotes', payload.id)
+    const store = await db()
+    const record = store.quote(payload.id)
     if (!record) return json({ error: `No quote with id ${payload.id}.` }, 404)
 
     const current = await settings()
@@ -553,9 +763,8 @@ export function createApi(options = {}) {
       record.projectSummary = summary
       record.site = payload?.site ?? record.site ?? ''
       record.fields = fields
-      record.updatedAt = nowIso()
-      await store.put('quotes', record)
-      return json({ ok: true, record, fields })
+      const saved = store.saveQuote(record)
+      return json({ ok: true, record: saved, fields })
     } catch (error) {
       return aiFailure(error)
     }
@@ -594,10 +803,10 @@ export function createApi(options = {}) {
 
     const payload = await body(request)
     if (!parseId(payload?.id)) return badRequest('A quote id is required.')
-    const store = await records()
-    const record = await store.get('quotes', payload.id)
+    const store = await db()
+    const record = store.quote(payload.id)
     if (!record) return json({ error: `No quote with id ${payload.id}.` }, 404)
-    if (!record.fields) return badRequest('Generate the quote text first (Draft with AI), or fill the fields by hand.')
+    if (!record.hasContent) return badRequest('Generate the quote text first (Draft with AI), or fill the fields by hand.')
 
     const template = resolveTemplate(current, 'quote')
     if (!await existsFile(template)) {
@@ -616,20 +825,19 @@ export function createApi(options = {}) {
         tmpDir: current.outputDir
       })
       const files = [{ kind: 'docx', path: out }]
+      store.recordDraft({ number: record.id, base, files })
       if (options.officeToPdf) {
         try {
           const pdf = path.join(current.outputDir, `${base}.pdf`)
           await runtime.toPdf({ officeToPdf: options.officeToPdf, docxPath: out, pdfPath: pdf })
           files.push({ kind: 'pdf', path: pdf })
+          store.recordDraft({ number: record.id, base, files: [{ kind: 'pdf', path: pdf }] })
         } catch (error) {
           return json({ ok: true, out, files, warnings: [...(result.warnings ?? []), `Word file was written but PDF conversion failed: ${error.message}`] })
         }
       } else {
         files.push({ kind: 'warning', message: 'No PDF converter in this Host; the Word draft was still written.' })
       }
-      record.files = [...(record.files ?? []).filter(file => file.base !== base), { base, out, files, at: nowIso() }]
-      record.updatedAt = nowIso()
-      await store.put('quotes', record)
       return json({ ok: true, out, files, warnings: result.warnings ?? [] })
     } catch (error) {
       return docxFailure(error)
@@ -641,7 +849,9 @@ export function createApi(options = {}) {
   async function handleTimeExport(request) {
     if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
     const current = await settings()
-    const { records: calls } = await (await records()).list('calls')
+    const store = await db()
+    const calls = store.calls()
+    const categories = new Map(store.lookups('time_category').map(entry => [entry.value, entry.label]))
     const payload = await body(request).catch(() => ({}))
     const from = payload?.from ? Date.parse(payload.from) : null
     const to = payload?.to ? Date.parse(payload.to) : null
@@ -659,7 +869,7 @@ export function createApi(options = {}) {
           record.customer ?? '',
           record.site ?? '',
           record.technician ?? current.technician,
-          TIME_CATEGORIES.find(item => item.id === entry.category)?.label ?? entry.category ?? '',
+          categories.get(entry.category) ?? entry.category ?? '',
           entry.billable ? 'yes' : 'no',
           String(hours((entry.endedAtMs ?? 0) - started)),
           (entry.notes ?? '').replace(/[\r\n]+/g, ' ')
@@ -825,9 +1035,36 @@ export function createApi(options = {}) {
       }
       case 'open-folder': {
         const target = payload.folder === 'data' ? current.dataDir : payload.folder === 'output' ? current.outputDir : current.templateDir
-        // Opening Explorer is a Host/desktop concern; the plugin only reports the
-        // path so the UI can show it and the user can copy it.
-        return json({ ok: true, path: target, message: `Copy this path into Explorer: ${target}` })
+        // Opening a window is a desktop side effect, so it only happens when the
+        // button that means it says so. A stray POST from a stale page gets the
+        // path back and nothing else.
+        if (payload.launch === true && process.platform === 'win32') {
+          execFile('explorer.exe', [target], { windowsHide: true }, () => {})
+          return json({ ok: true, path: target, launched: true, message: 'Opened in Explorer.' })
+        }
+        return json({ ok: true, path: target, launched: false, message: `Copy this path into Explorer: ${target}` })
+      }
+      case 'prune-documents': {
+        const store = await db()
+        const dropped = store.pruneDanglingDocuments()
+        return json({ ok: true, dropped, message: dropped.length ? `Forgot ${dropped.length} missing file(s).` : 'Every listed file is still on disk.' })
+      }
+      case 'adopt-documents': {
+        const store = await db()
+        const { adopted } = store.adoptOutputs(current.outputDir)
+        return json({
+          ok: true,
+          adopted,
+          message: adopted ? `Linked ${adopted} file(s) already in the output folder.` : 'Every file in the output folder is already linked.'
+        })
+      }
+      case 'legacy-import': {
+        const store = await db()
+        return json({ ok: true, result: store.importLegacyJson({
+          callsDir: path.join(current.dataDir, 'calls'),
+          quotesDir: path.join(current.dataDir, 'quotes'),
+          archiveDir: path.join(current.dataDir, 'legacy-json')
+        }) })
       }
       default:
         return badRequest(`Unknown action "${payload?.action}".`)
@@ -842,6 +1079,13 @@ export function createApi(options = {}) {
     [ROUTES.records]: { methods: ['GET'], fetch: handleRecords },
     [ROUTES.record]: { methods: ['GET', 'POST'], fetch: handleRecord },
     [ROUTES.delete]: { methods: ['POST'], fetch: handleDelete },
+    [ROUTES.rename]: { methods: ['POST'], fetch: handleRename },
+    [ROUTES.note]: { methods: ['POST'], fetch: handleNote },
+    [ROUTES.customers]: { methods: ['GET', 'POST'], fetch: handleCustomers },
+    [ROUTES.contacts]: { methods: ['GET', 'POST'], fetch: handleContacts },
+    [ROUTES.lookups]: { methods: ['GET', 'POST'], fetch: handleLookups },
+    [ROUTES.stats]: { methods: ['GET'], fetch: handleStats },
+    [ROUTES.document]: { methods: ['POST'], fetch: handleDocument },
     [ROUTES.timer]: { methods: ['POST'], fetch: handleTimer },
     [ROUTES.polish]: { methods: ['POST'], fetch: handlePolish },
     [ROUTES.report]: { methods: ['POST'], fetch: handleReport },
@@ -858,6 +1102,15 @@ export function createApi(options = {}) {
     routes: Object.keys(handlers),
     settings,
     saveSettings,
+    /** Close the database handle. Called from `apply`'s dispose. */
+    close() {
+      try {
+        dbCache?.close()
+      } catch {
+        // A handle that is already gone must not fail teardown.
+      }
+      dbCache = null
+    },
     /** For tests: call a route directly with a web Request. */
     async invoke(path, request) {
       const entry = handlers[path]
@@ -912,6 +1165,11 @@ export async function apply(ctx, config) {
   } catch (error) {
     ctx.logger?.warn?.(`frommconnect-hub: could not prepare folders: ${error?.message ?? error}`)
   }
+
+  // The database handle is opened lazily by the first route that needs it, so a
+  // broken data folder shows up as an error in the page rather than a plugin that
+  // fails to load. Dispose closes it.
+  ctx.effect(() => () => api.close(), 'frommconnect: database handle')
 
   for (const [pathName, entry] of Object.entries(api.handlers)) {
     ctx.effect(() => ctx.connection.fetch.register({

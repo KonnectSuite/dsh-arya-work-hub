@@ -1,168 +1,371 @@
-// FrommConnect Hub — browser half.
+// The browser half of the FrommConnect hub.
 //
-// One sidebar entry, one full page, three tabs. No framework beyond the React the
-// shell already provides, no CSS files, no build step: the style block is injected
-// while the page is mounted and removed with it, and every colour comes from the
-// shell's own tokens so the page follows light and dark themes for free.
+// One sidebar entry, one page. The page is a small application of its own: a
+// service-call register with time and notes, a quote register drafted from the
+// house template, and the setup screen that explains a broken dependency rather
+// than failing silently.
 //
-// The page owns no business rules. It reads and writes through the Host routes in
-// index.js, which is where validation, numbering, the template filler and the PDF
-// conversion happen. Anything the page cannot do (no model, no interpreter) arrives
-// as a dependency row with an explanation, not as a silent failure.
-
+// Loaded by the Harness web shell through `window.__ModuleLoader__`, so React
+// comes from the shell's own copy and there is no build step.
 window.__ModuleLoader__.load({
   id: '@aryacode/dsh-arya-frommconnect-hub',
   factory(require) {
-    const React = require('react')
-    const { useState, useEffect, useRef, useCallback, useMemo } = React
-    const h = React.createElement
+    'use strict'
 
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
     const NS = 'frommconnect.panel'
 
-    /* ------------------------------------------------------------ copy */
+    /* ------------------------------------------------------------ dictionary */
 
+    // One dictionary, so a label is never spelled two ways. `t` falls back to the
+    // key itself: a missing entry shows up in the page, which is louder than an
+    // empty string and cheap to fix.
     const EN = {
       'meta.title': 'FrommConnect Hub',
-      nav: 'FrommConnect',
-      title: 'FrommConnect Hub',
-      subtitle: 'Service calls and internal quote drafts, in one place.',
-      'tab.calls': 'Service calls',
-      'tab.quotes': 'Quotes',
-      'tab.setup': 'Setup',
-      loading: 'Loading…',
-      'banner.attention': 'Setup needs attention',
-      'banner.fixable': '{fixable} of these can be fixed from this page.',
-      'banner.manual': 'Open Setup to see what is required and why.',
-      'banner.dismiss': 'Dismiss',
-      'common.new': 'New',
+      'nav': 'FrommConnect',
+      'nav.home': 'Overview',
+      'nav.calls': 'Service calls',
+      'nav.quotes': 'Quotes',
+      'nav.customers': 'Customers',
+      'nav.lists': 'Lists',
+      'nav.setup': 'Setup',
+
+      'page.subtitle': 'Field service and quoting, one hub',
+
+      'home.title': 'Overview',
+      'home.openCalls': 'Open service calls',
+      'home.draftQuotes': 'Quotes in draft',
+      'home.hours': 'Hours logged (all time)',
+      'home.customers': 'Customers',
+      'home.recent': 'Recently touched',
+      'home.recentEmpty': 'Nothing here yet. Start a service call or a quote.',
+      'home.attention': 'Worth a look',
+      'home.attentionEmpty': 'Nothing is waiting on you.',
+      'home.noNotes': 'has no field notes yet',
+      'home.openQuote': 'is still a draft',
+      'home.legacy': 'Imported {n} record(s) from the previous version.',
+      'home.newCall': 'New service call',
+      'home.newQuote': 'New quote',
+
+      'common.search': 'Search',
       'common.save': 'Save',
       'common.saving': 'Saving…',
       'common.saved': 'Saved',
+      'common.unsaved': 'Unsaved changes',
+      'common.cancel': 'Cancel',
       'common.delete': 'Delete',
-      'common.reload': 'Reload',
-      'common.none': 'Nothing here yet.',
-      'common.copy': 'Copy path',
-      'common.copied': 'Copied',
+      'common.rename': 'Rename',
       'common.close': 'Close',
+      'common.open': 'Open',
+      'common.add': 'Add',
+      'common.remove': 'Remove',
+      'common.back': 'All',
+      'common.create': 'Create',
+      'common.retry': 'Try again',
+      'common.none': 'None',
+      'common.optional': 'optional',
+      'common.loading': 'Loading…',
+      'common.error': 'Something went wrong',
+      'common.empty': 'Nothing here yet.',
+      'common.confirmDelete': 'Delete {id}? You can undo this for a few seconds.',
+      'common.undo': 'Undo',
+      'common.deleted': '{id} deleted',
+      'common.restored': '{id} restored',
+      'common.renamed': 'Renamed to {id}',
+      'common.reveal': 'Show in folder',
+      'common.preview': 'Preview',
+      'common.warning': 'Warning',
+      'common.never': 'never',
+      'common.justNow': 'just now',
+
+      'calls.title': 'Service calls',
+      'calls.hint': 'Every visit, with the time it took and the notes it produced.',
       'calls.new': 'New service call',
+      'calls.newHint': 'A record is created when you press Create, so a mis-click costs no number.',
       'calls.customer': 'Customer',
-      'calls.site': 'Site / facility',
-      'calls.contact': 'Contacted by',
-      'calls.dates': 'Service date(s)',
+      'calls.site': 'Site',
+      'calls.contact': 'Contact',
       'calls.serviceType': 'Service type',
-      'calls.equipment': 'Equipment / system',
       'calls.technician': 'Technician',
+      'calls.status': 'Status',
+      'calls.priority': 'Priority',
+      'calls.opened': 'Opened',
+      'calls.due': 'Due',
+      'calls.dates': 'Service dates',
+      'calls.datesHint': 'Comma separated, e.g. 2026-03-04, 2026-03-05.',
+      'calls.equipment': 'Equipment / asset',
+      'calls.followUp': 'Follow-up',
       'calls.notes': 'Field notes',
-      'calls.notesHint': 'Write it the way you would say it on the phone. Polish turns it into report prose.',
-      'calls.polish': 'Polish notes',
+      'calls.notesHint': 'Write it as you go. Everything here is what the report is built from.',
+      'calls.addNote': 'Add note',
+      'calls.notePlaceholder': 'What happened, what you measured, what you changed…',
+      'calls.noNotes': 'No notes yet. Type one below and press Add note.',
+      'calls.deleteNote': 'Delete note',
+      'calls.polish': 'Polish with AI',
       'calls.polishing': 'Polishing…',
-      'calls.polished': 'Report draft',
-      'calls.polishedHint': 'Editable. These five sections are what lands in the report.',
-      'calls.report': 'Create service report',
-      'calls.reportHint': 'Writes a Word file and a PDF into the output folder. Tracked time stays internal — the report has no time or cost fields.',
+      'calls.polished': 'Polished sections',
+      'calls.polishedHint': 'Edit anything the model got wrong. The report prints this text, not the raw notes.',
+      'calls.repolish': 'Polish again',
+      'calls.report': 'Generate service report',
+      'calls.reporting': 'Building the PDF…',
+      'calls.reportDone': 'Service report written',
       'calls.time': 'Time',
-      'calls.start': 'Start timer',
-      'calls.stop': 'Stop timer',
-      'calls.entries': 'Logged time',
-      'calls.total': 'Total',
+      'calls.timerStart': 'Start timer',
+      'calls.timerStop': 'Stop timer',
+      'calls.timerRunning': 'Running',
+      'calls.category': 'Category',
       'calls.billable': 'Billable',
-      'calls.export': 'Export time CSV',
-      'calls.deleted': 'Deleted {id}.',
+      'calls.nonBillable': 'Not billable',
+      'calls.entries': 'Logged entries',
+      'calls.noEntries': 'No time logged yet.',
+      'calls.total': 'Total',
+      'calls.export': 'Export time to CSV',
+      'calls.exported': 'CSV written',
+      'calls.intake': 'Intake',
+      'calls.intakeHint': 'What the caller said when the job came in, kept separate from the visit notes.',
+      'calls.intakeFrom': 'Caller',
+      'calls.intakeOn': 'Received',
+      'calls.intakeNotes': 'Intake notes',
+      'calls.documents': 'Documents',
+
+      'quotes.title': 'Quotes',
+      'quotes.hint': 'Internal drafts built from the house template — not sent anywhere.',
       'quotes.new': 'New quote',
       'quotes.customer': 'Customer',
-      'quotes.site': 'Site / facility',
       'quotes.summary': 'Project summary',
-      'quotes.summaryHint': 'One or two sentences from the engineer: what is there now, what it should do, how many units.',
+      'quotes.summaryHint': 'A paragraph is enough: what the machine or line is, what is wrong or wanted, and any constraint you know of.',
       'quotes.draft': 'Draft with AI',
       'quotes.drafting': 'Drafting…',
-      'quotes.fields': 'Quote text',
-      'quotes.render': 'Create quote document',
-      'quotes.renderHint': 'Fills Project Quote Template.docx. No prices — pricing stays in Salesforce / Infor M3.',
+      'quotes.status': 'Status',
+      'quotes.value': 'Value',
+      'quotes.project': 'Project',
+      'quotes.intake': 'Intake',
+      'quotes.intakeHint': 'Who asked, when, and what they said before this became a project — the raw request, kept apart from the polished scope.',
+      'quotes.intakeFrom': 'Asked by',
+      'quotes.intakeOn': 'Received',
+      'quotes.intakeNotes': 'Request notes',
+      'quotes.scope': 'Scope',
+      'quotes.scopeShort': 'Scope (short)',
+      'quotes.scopeProse': 'Solution paragraph',
+      'quotes.summaryField': 'Summary',
+      'quotes.title2': 'Quote title',
+      'quotes.projectName': 'Project name',
+      'quotes.technology': 'Technology',
+      'quotes.licensing': 'Licensing',
       'quotes.activities': 'Activities',
-      'quotes.providerResp': 'FrommConnect responsibilities',
+      'quotes.activitiesHint': 'One per line; each becomes a bullet on the quote.',
+      'quotes.provider': 'Our responsibilities',
       'quotes.customerResp': 'Customer responsibilities',
       'quotes.assumptions': 'Assumptions',
-      'quotes.listHint': 'One item per line.',
-      setup: 'Setup',
+      'quotes.delivery': 'Delivery',
+      'quotes.deliveryRemote': 'Remote days',
+      'quotes.deliveryOnSite': 'On-site days',
+      'quotes.commercial': 'Commercial',
+      'quotes.paymentSchedule': 'Payment schedule',
+      'quotes.terms': 'Terms',
+      'quotes.billingEntity': 'Billing entity',
+      'quotes.notes': 'Internal notes',
+      'quotes.pricing': 'Internal pricing',
+      'quotes.pricingHint': 'For your own comparison only. Nothing here is printed on the quote.',
+      'quotes.item': 'Item',
+      'quotes.qty': 'Qty',
+      'quotes.unit': 'Unit',
+      'quotes.unitPrice': 'Unit price',
+      'quotes.lineTotal': 'Total',
+      'quotes.render': 'Generate quote draft',
+      'quotes.rendering': 'Filling the template…',
+      'quotes.rendered': 'Quote draft written',
+      'quotes.documents': 'Documents',
+
+      'customers.title': 'Customers',
+      'customers.hint': 'The name typed on a record links here automatically.',
+      'customers.name': 'Customer',
+      'customers.shortName': 'Short name',
+      'customers.site': 'Default site',
+      'customers.address': 'Address',
+      'customers.notes': 'Notes',
+      'customers.contacts': 'Contacts',
+      'customers.contactName': 'Name',
+      'customers.contactRole': 'Role',
+      'customers.contactEmail': 'Email',
+      'customers.contactPhone': 'Phone',
+      'customers.new': 'New customer',
+      'customers.addContact': 'Add contact',
+      'customers.calls': 'Calls',
+      'customers.quotes': 'Quotes',
+      'customers.empty': 'No customers yet. One is created the first time you type a name on a record.',
+      'customers.select': 'Pick a customer on the left.',
+
+      'lists.title': 'Lists',
+      'lists.hint': 'These are the choices the forms offer. Renaming one updates every record that used it.',
+      'lists.serviceType': 'Service types',
+      'lists.quoteType': 'Quote types',
+      'lists.timeCategory': 'Time categories',
+      'lists.add': 'Add a value',
+      'lists.inUse': 'used by {n} record(s)',
+      'lists.billable': 'Billable',
+      'lists.unused': 'not used',
+      'lists.seeded': 'Defaults are seeded once; delete what you never use.',
+
+      'setup.title': 'Setup',
+      'setup.hint': 'What this plugin needs, and where it stands right now.',
       'setup.dependencies': 'Dependencies',
-      'setup.dependenciesHint': 'What the plugin needs, what it found, and what it can install for you.',
-      'setup.redetect': 'Re-detect',
       'setup.settings': 'Settings',
-      'setup.saveSettings': 'Save settings',
-      'setup.savedSettings': 'Settings saved. Reload the page to pick up new folders.',
       'setup.folders': 'Folders',
-      'setup.restore': 'Restore bundled templates',
-      'setup.testModel': 'Test model',
-      'setup.testing': 'Testing…',
-      'setup.modelOk': 'Model answered: {reply}',
-      'setup.command': 'Command it would run',
-      'setup.summary': '{ready} of {total} required items ready',
-      error: 'Something went wrong',
-      retry: 'Try again'
+      'setup.templates': 'Templates',
+      'setup.diagnostics': 'Check again',
+      'setup.checking': 'Checking…',
+      'setup.install': 'Install',
+      'setup.upgrade': 'Upgrade',
+      'setup.redetect': 'Re-detect',
+      'setup.restore': 'Restore',
+      'setup.saved': 'Settings saved',
+      'setup.paths': 'Data lives in',
+      'setup.version': 'Version',
+      'setup.openFolder': 'Open folder',
+      'setup.legacy': 'Previous version records',
+
+      'state.ok': 'ready',
+      'state.missing': 'missing',
+      'state.broken': 'broken',
+      'state.outdated': 'outdated',
+      'state.unknown': 'unknown',
+
+      'error.title': 'The hub could not start',
+      'error.hint': 'The page is loaded but the Host did not answer. Open Setup once the Host is back.',
+
+      'toast.aiFailed': 'The model did not answer',
+      'toast.noModel': 'No model is selected. Pick one in Setup.',
+      'toast.noPython': 'No working Python interpreter. Open Setup for what was tried.',
+      'toast.noTemplate': 'The template is missing. Restore it from Setup.',
+      'toast.reportFailed': 'The report was not written',
+      'toast.conflict': 'This record changed in another tab; it was reloaded.',
+      'toast.saved': 'Saved'
     }
 
-    /* ----------------------------------------------------------- style */
+    const t = key => (EN[key] !== undefined ? EN[key] : key)
+    const fill = (text, values) => String(text).replace(/\{(\w+)\}/g, (all, key) => (values[key] !== undefined ? String(values[key]) : all))
 
+    /* ------------------------------------------------------------------- css */
+
+    // Shell tokens only: the plugin must follow the theme it is dropped into,
+    // light or dark, without a second stylesheet per mode.
     const CSS = [
       '.fc-page{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1a1a1a)}',
-      '.fc-head{display:flex;align-items:center;gap:12px;padding:18px clamp(20px,3vw,36px) 12px}',
-      '.fc-head h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-0.01em}',
-      '.fc-head p{margin:2px 0 0;font-size:12.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-spacer{flex:1}',
-      '.fc-tabs{display:flex;gap:2px;padding:0 clamp(20px,3vw,36px);border-bottom:1px solid var(--dsw-alias-border-l1,#e5e5e5)}',
-      '.fc-tab{appearance:none;border:0;background:none;padding:9px 14px;font-size:13px;border-radius:8px 8px 0 0;cursor:pointer;color:var(--dsw-alias-label-secondary,#666);border-bottom:2px solid transparent}',
-      '.fc-tab[aria-selected="true"]{color:var(--dsw-alias-label-primary,#1a1a1a);border-bottom-color:var(--dsw-alias-state-business-primary,#2f6feb)}',
-      '.fc-tab:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}',
-      '.fc-body{flex:1;overflow:auto;padding:clamp(16px,2.5vw,28px) clamp(20px,3vw,36px) 48px}',
-      '.fc-grid{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:20px;align-items:start}',
-      '@media (max-width:900px){.fc-grid{grid-template-columns:1fr}}',
-      '.fc-banner{display:flex;gap:12px;align-items:flex-start;margin:0 clamp(20px,3vw,36px) 4px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-state-warn-primary,#c98a15);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#c98a15) 10%,transparent)}',
-      '.fc-banner b{font-size:12.5px}',
-      '.fc-banner p{margin:2px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-list{display:flex;flex-direction:column;gap:6px}',
-      '.fc-item{display:block;text-align:left;width:100%;padding:9px 11px;border-radius:10px;border:.5px solid var(--dsw-alias-border-l2,#e0e0e0);background:var(--dsw-alias-bg-layer-1,#fafafa);cursor:pointer;font:inherit;color:inherit}',
-      '.fc-item[aria-selected="true"]{border-color:var(--dsw-alias-state-business-primary,#2f6feb);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 8%,transparent)}',
-      '.fc-item:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}',
-      '.fc-item strong{display:block;font-size:12.5px;font-weight:600}',
-      '.fc-item span{display:block;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin-top:1px}',
-      '.fc-card{border:.5px solid var(--dsw-alias-border-l2,#e0e0e0);border-radius:14px;background:var(--dsw-alias-bg-layer-1,#fafafa);padding:16px;margin-bottom:14px}',
-      '.fc-card h3{margin:0 0 10px;font-size:13px;font-weight:600}',
-      '.fc-card p.hint{margin:0 0 12px;font-size:12px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}',
-      '.fc-field{display:flex;flex-direction:column;gap:4px}',
-      '.fc-field label{font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-field input,.fc-field textarea,.fc-field select{font:inherit;font-size:12.5px;padding:7px 9px;border-radius:8px;border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit}',
-      '.fc-field textarea{min-height:74px;resize:vertical;line-height:1.45}',
+      '.fc-top{display:flex;align-items:center;gap:12px;padding:14px clamp(16px,2.4vw,28px);border-bottom:.5px solid var(--dsw-alias-border-l1,#e6e6e6)}',
+      '.fc-top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-0.01em;line-height:1.2}',
+      '.fc-top p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-top .fc-actions{margin:0}',
+      '.fc-shell{flex:1;display:grid;grid-template-columns:206px minmax(0,1fr);min-height:0}',
+      '@media (max-width:820px){.fc-shell{grid-template-columns:1fr}.fc-nav{display:none}}',
+      '.fc-nav{border-right:.5px solid var(--dsw-alias-border-l1,#e6e6e6);padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:auto;background:var(--dsw-alias-bg-layer-1,#fafafa)}',
+      '.fc-nav button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);font:inherit;font-size:12.5px;cursor:pointer}',
+      '.fc-nav button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-nav button[aria-current="page"]{background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.07));color:var(--dsw-alias-label-primary,#1a1a1a);font-weight:600}',
+      '.fc-nav .fc-count{margin-left:auto;font-size:10.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);font-variant-numeric:tabular-nums}',
+      '.fc-main{min-width:0;overflow:auto;padding:clamp(14px,2vw,22px) clamp(16px,2.4vw,28px) 56px}',
+      '.fc-main h2{margin:0;font-size:15px;font-weight:600}',
+      '.fc-main h3{margin:0 0 8px;font-size:12.5px;font-weight:600}',
+      '.fc-lede{margin:2px 0 14px;font-size:12px;color:var(--dsw-alias-label-secondary,#666);max-width:74ch}',
+      '.fc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 18px}',
+      '.fc-tile{border:.5px solid var(--dsw-alias-border-l2,#e2e2e2);border-radius:12px;padding:11px 13px;background:var(--dsw-alias-bg-layer-1,#fafafa)}',
+      '.fc-tile b{display:block;font-size:22px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums}',
+      '.fc-tile span{font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
+      '.fc-card{border:.5px solid var(--dsw-alias-border-l2,#e2e2e2);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#fafafa);padding:13px 14px;margin:0 0 12px}',
+      '.fc-card-head{display:flex;align-items:baseline;gap:8px;margin:0 0 9px}',
+      '.fc-card-head h3{margin:0}',
+      '.fc-card-head .fc-hint{margin:0}',
+      '.fc-hint{margin:2px 0 10px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);line-height:1.45}',
+      '.fc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px 10px}',
+      '.fc-field{display:flex;flex-direction:column;gap:3px;min-width:0}',
+      '.fc-field>span{font-size:11px;color:var(--dsw-alias-label-secondary,#666)}',
+      '.fc-field input,.fc-field textarea,.fc-field select{font:inherit;font-size:12.5px;padding:6px 8px;border-radius:7px;border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;min-width:0}',
+      '.fc-field input:focus,.fc-field textarea:focus,.fc-field select:focus{outline:2px solid var(--dsw-alias-state-business-primary,#2f6feb);outline-offset:-1px}',
+      '.fc-field textarea{min-height:66px;resize:vertical;line-height:1.5}',
       '.fc-field.wide{grid-column:1/-1}',
-      '.fc-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}',
-      '.fc-btn{appearance:none;border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;font:inherit;font-size:12.5px;padding:6px 12px;border-radius:8px;cursor:pointer}',
+      '.fc-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:10px}',
+      '.fc-actions.tight{margin-top:0}',
+      '.fc-btn{appearance:none;border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;font:inherit;font-size:12px;padding:5px 11px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}',
       '.fc-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}',
       '.fc-btn.primary{background:var(--dsw-alias-state-business-primary,#2f6feb);border-color:transparent;color:#fff}',
-      '.fc-btn.primary:hover{filter:brightness(1.06)}',
-      '.fc-btn:disabled{opacity:.5;cursor:not-allowed}',
-      '.fc-status{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
-      '.fc-badge{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:999px;border:.5px solid currentColor}',
+      '.fc-btn.primary:hover{filter:brightness(1.07)}',
+      '.fc-btn.ghost{border-color:transparent;background:none;color:var(--dsw-alias-label-secondary,#666)}',
+      '.fc-btn.danger{color:var(--dsw-alias-state-error-primary,#c0392b)}',
+      '.fc-btn:disabled{opacity:.45;cursor:not-allowed}',
+      '.fc-icon{display:inline-flex;width:24px;height:24px;align-items:center;justify-content:center;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-tertiary,#8a8a8a);cursor:pointer;padding:0}',
+      '.fc-icon:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-spacer{flex:1}',
+      '.fc-status{font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-chip{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;padding:1px 7px;border-radius:999px;border:.5px solid currentColor;text-transform:capitalize}',
       '.fc-ok{color:var(--dsw-alias-state-success-primary,#1f8b4c)}',
-      '.fc-warn{color:var(--dsw-alias-state-warn-primary,#c98a15)}',
+      '.fc-warn{color:var(--dsw-alias-state-warn-primary,#b57d10)}',
       '.fc-error{color:var(--dsw-alias-state-error-primary,#c0392b)}',
       '.fc-idle{color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-busy{color:var(--dsw-alias-state-business-primary,#2f6feb)}',
       '.fc-table{width:100%;border-collapse:collapse;font-size:12px}',
-      '.fc-table th{text-align:left;font-weight:600;font-size:11px;color:var(--dsw-alias-label-secondary,#666);padding:6px 8px;border-bottom:.5px solid var(--dsw-alias-border-l2,#e5e5e5)}',
-      '.fc-table td{padding:7px 8px;border-bottom:.5px solid var(--dsw-alias-border-l2,#eee);vertical-align:top}',
-      '.fc-mono{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:11px;color:var(--dsw-alias-label-secondary,#666);word-break:break-all}',
-      '.fc-out{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-size:12px}',
-      '.fc-out a{color:var(--dsw-alias-state-business-primary,#2f6feb);text-decoration:none}',
-      '.fc-out a:hover{text-decoration:underline}',
-      '.fc-warnings{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#c98a15) 8%,transparent);font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-warnings li{margin:2px 0}',
-      '.fc-timer{display:flex;align-items:center;gap:12px;font-size:13px}',
-      '.fc-clock{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:17px;font-variant-numeric:tabular-nums}',
-      '.fc-empty{padding:28px 12px;text-align:center;font-size:12.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
-      '[data-platform="win32"] .fc-head{padding-top:calc(16px + var(--dsh-frame-top-clearance,0px))}',
-      '@media (prefers-reduced-motion: reduce){.fc-btn,.fc-item{transition:none}}'
+      '.fc-table th{text-align:left;font-weight:600;font-size:10.5px;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary,#8a8a8a);padding:5px 8px;border-bottom:.5px solid var(--dsw-alias-border-l2,#e5e5e5);white-space:nowrap}',
+      '.fc-table td{padding:6px 8px;border-bottom:.5px solid var(--dsw-alias-border-l3,#f0f0f0);vertical-align:middle}',
+      '.fc-table tr:last-child td{border-bottom:0}',
+      '.fc-rows{display:flex;flex-direction:column}',
+      '.fc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 8px;border-radius:8px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}',
+      '.fc-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.04))}',
+      '.fc-row .fc-row-main{min-width:0}',
+      '.fc-row b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fc-row span{display:block;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fc-row-actions{display:flex;gap:2px;opacity:.45;transition:opacity .12s ease}',
+      '.fc-row:hover .fc-row-actions,.fc-row:focus-within .fc-row-actions{opacity:1}',
+      '.fc-empty{padding:22px 10px;text-align:center;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-mono{font-family:var(--dsh-font-mono,ui-monospace,SFMono-Regular,monospace);font-size:11px;letter-spacing:-.01em}',
+      '.fc-num{font-variant-numeric:tabular-nums}',
+      '.fc-search{display:flex;align-items:center;gap:6px;border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);border-radius:7px;padding:0 8px;background:var(--dsw-alias-bg-base,#fff);min-width:180px}',
+      '.fc-search input{border:0;background:none;font:inherit;font-size:12px;padding:5px 0;width:100%;color:inherit;outline:0}',
+      '.fc-note{border-left:2px solid var(--dsw-alias-border-l2,#e5e5e5);padding:2px 0 2px 10px;margin:0 0 10px}',
+      '.fc-note header{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-note p{margin:3px 0 0;font-size:12.5px;white-space:pre-wrap;line-height:1.5}',
+      '.fc-note .fc-icon{width:20px;height:20px}',
+      '.fc-timer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
+      '.fc-clock{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:21px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}',
+      '.fc-list{display:flex;flex-direction:column;gap:3px}',
+      '.fc-chiprow{display:flex;flex-wrap:wrap;gap:5px}',
+      '.fc-chipstatic{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 8px;border-radius:999px;border:.5px solid var(--dsw-alias-border-l2,#dedede);background:var(--dsw-alias-bg-base,#fff)}',
+      '.fc-chipstatic button{border:0;background:none;color:var(--dsw-alias-label-tertiary,#8a8a8a);cursor:pointer;padding:0;display:inline-flex}',
+      '.fc-doc{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:.5px solid var(--dsw-alias-border-l3,#f0f0f0);font-size:12px}',
+      '.fc-doc:last-child{border-bottom:0}',
+      '.fc-doc b{font-weight:500;font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fc-banner{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:9px;border:.5px solid var(--dsw-alias-state-warn-primary,#b57d10);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b57d10) 9%,transparent);margin:0 0 12px}',
+      '.fc-banner p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
+      '.fc-warnings{margin:8px 0 0;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b57d10) 9%,transparent);font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
+      '.fc-warnings li{margin:1px 0}',
+      '.fc-toasts{position:fixed;right:16px;bottom:14px;display:flex;flex-direction:column;gap:7px;z-index:60;max-width:340px}',
+      '.fc-toast{border:.5px solid var(--dsw-alias-border-l2,#dcdcdc);border-radius:9px;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 6px 22px rgba(0,0,0,.13);padding:8px 10px;font-size:12px;display:flex;gap:8px;align-items:flex-start}',
+      '.fc-toast b{display:block;font-weight:600}',
+      '.fc-toast p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#666);white-space:pre-wrap}',
+      '.fc-dialog{position:fixed;inset:0;background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;z-index:70;padding:24px}',
+      '.fc-dialog-box{background:var(--dsw-alias-bg-base,#fff);border-radius:12px;width:min(560px,100%);padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.3)}',
+      '.fc-dialog-box h3{margin:0 0 4px;font-size:13.5px}',
+      '.fc-viewer{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:80;display:flex;flex-direction:column;padding:18px}',
+      '.fc-viewer-bar{display:flex;align-items:center;gap:8px;color:#fff;font-size:12px;margin-bottom:8px}',
+      '.fc-viewer iframe{flex:1;width:100%;border:0;border-radius:8px;background:#fff}',
+      '.fc-section{border:.5px solid var(--dsw-alias-border-l2,#e2e2e2);border-radius:12px;padding:13px 14px;margin:0 0 12px;background:var(--dsw-alias-bg-layer-1,#fafafa)}',
+      '.fc-section>header{display:flex;align-items:center;gap:8px;margin:0 0 10px}',
+      '.fc-section>header h3{margin:0}',
+      '.fc-crumbs{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0 0 6px}',
+      '.fc-crumbs button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}',
+      '.fc-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 4px}',
+      '.fc-title h2{margin:0;font-size:17px}',
+      '.fc-sticky{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base,#fff);padding-bottom:8px}',
+      '.fc-kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:11.5px}',
+      '.fc-kv dt{color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-kv dd{margin:0}',
+      '.fc-split{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:14px;align-items:start}',
+      '@media (max-width:900px){.fc-split{grid-template-columns:1fr}}',
+      '[data-platform="win32"] .fc-top{padding-top:calc(12px + var(--dsh-frame-top-clearance,0px))}',
+      '@media (prefers-reduced-motion:reduce){.fc-btn,.fc-row{transition:none}}'
     ].join('\n')
 
-    /* ----------------------------------------------------------- routes */
+    /* ---------------------------------------------------------------- routes */
 
     // Document-relative on purpose: the shell serves the app under a base URI and
     // an absolute path would break the moment that base changes.
@@ -171,8 +374,15 @@ window.__ModuleLoader__.load({
       settings: 'api/frommconnect.settings',
       records: 'api/frommconnect.records',
       record: 'api/frommconnect.record',
+      rename: 'api/frommconnect.rename',
+      note: 'api/frommconnect.note',
       delete: 'api/frommconnect.delete',
       timer: 'api/frommconnect.timer',
+      customers: 'api/frommconnect.customers',
+      contacts: 'api/frommconnect.contacts',
+      lookups: 'api/frommconnect.lookups',
+      stats: 'api/frommconnect.stats',
+      document: 'api/frommconnect.document',
       polish: 'api/frommconnect.polish',
       report: 'api/frommconnect.report',
       quoteGenerate: 'api/frommconnect.quote.generate',
@@ -194,45 +404,209 @@ window.__ModuleLoader__.load({
       const type = response.headers.get('content-type') || ''
       const payload = type.includes('json') ? await response.json().catch(() => null) : null
       if (!response.ok) {
-        throw new Error(payload?.error || `Request failed (${response.status})`)
+        const error = new Error(payload?.error || `Request failed (${response.status})`)
+        error.code = payload?.code
+        error.status = response.status
+        throw error
       }
       return payload
     }
 
-    function fileLink(name) {
-      return `${ROUTES.file}?name=${encodeURIComponent(name)}`
+    const fileLink = name => `${ROUTES.file}?name=${encodeURIComponent(name)}`
+    const baseName = value => String(value || '').split(/[\\/]/).pop() || ''
+
+    /* --------------------------------------------------------------- text */
+
+    const MINUTE = 60_000
+
+    function formatMinutes(total) {
+      const minutes = Math.max(0, Math.round(Number(total) || 0))
+      if (minutes < 60) return `${minutes}m`
+      const hours = Math.floor(minutes / 60)
+      return `${hours}h ${String(minutes % 60).padStart(2, '0')}m`
     }
 
-    function baseName(pathValue) {
-      const text = String(pathValue || '')
-      const parts = text.split(/[\\/]/)
-      return parts[parts.length - 1] || text
+    function formatElapsed(ms) {
+      const total = Math.max(0, Math.floor(ms / 1000))
+      const hours = Math.floor(total / 3600)
+      const minutes = Math.floor((total % 3600) / 60)
+      const seconds = total % 60
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
     }
 
-    /* ------------------------------------------------------- primitives */
+    function formatDay(value) {
+      if (!value) return ''
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return String(value)
+      return date.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
+    }
 
-    function Field({ label, value, onChange, kind = 'text', wide, hint, ...rest }) {
+    function formatWhen(value) {
+      if (!value) return t('common.never')
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return String(value)
+      const diff = Date.now() - date.getTime()
+      if (diff < 60_000) return t('common.justNow')
+      if (diff < 3_600_000) return `${Math.floor(diff / MINUTE)}m ago`
+      if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`
+      return formatDay(value)
+    }
+
+    function formatBytes(bytes) {
+      const size = Number(bytes) || 0
+      if (size < 1024) return `${size} B`
+      if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} kB`
+      return `${(size / 1024 / 1024).toFixed(1)} MB`
+    }
+
+    const money = cents => `${(Math.round(Number(cents) || 0) / 100).toFixed(2)}`
+
+    // Statuses come out of the database as `open`, `draft`, `in-progress`; a chip
+    // reading "in-progress" in lower case looks like a bug.
+    const titleWord = value => {
+      const text = String(value ?? '').replace(/[_-]+/g, ' ').trim()
+      return text ? text.charAt(0).toUpperCase() + text.slice(1) : ''
+    }
+
+    const countOf = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`
+
+    // Dates reach the page as a list, as JSON text, or as a comma list
+    // depending on how old the row is.
+    const toDateList = value => {
+      if (Array.isArray(value)) return value.map(item => String(item ?? '').trim()).filter(Boolean)
+      const text = String(value ?? '').trim()
+      if (!text) return []
+      if (text.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(text)
+          if (Array.isArray(parsed)) return parsed.map(item => String(item ?? '').trim()).filter(Boolean)
+        } catch {
+          // not JSON after all — fall through to the comma form
+        }
+      }
+      return text.split(',').map(part => part.trim()).filter(Boolean)
+    }
+
+    const toLines = text => String(text ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+
+    /* --------------------------------------------------------------- icons */
+
+    const PATHS = {
+      home: 'M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z',
+      wrench: 'M14.5 5.5a3.5 3.5 0 0 1-4.6 4.5L5 15v4h4l5-4.9a3.5 3.5 0 0 0 4.5-4.6l-2.2 2.2-2.4-.6-.6-2.4Z',
+      file: 'M13 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8Zm0 0v5h5M9 13h6M9 17h4',
+      users: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 0a2.5 2.5 0 1 0 0-5M3 20c0-3 2.7-5 6-5s6 2 6 5m1-5c2.8.2 5 2.1 5 5',
+      list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+      gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7.3 7.3 0 0 0-2-1.2L14.6 3h-4l-.4 2.4a7.3 7.3 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7.3 7.3 0 0 0 2 1.2l.4 2.4h4l.4-2.4a7.3 7.3 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.07-.4.1-.8.1-1.2Z',
+      search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5.2-1.8L21 21',
+      plus: 'M12 5v14M5 12h14',
+      trash: 'M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13',
+      pencil: 'M4 20h4l10-10-4-4L4 16Zm10-14 4 4',
+      clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13v5l3 2',
+      play: 'M8 5l11 7-11 7Z',
+      stop: 'M7 7h10v10H7Z',
+      sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9ZM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9Z',
+      x: 'M6 6l12 12M18 6 6 18',
+      check: 'M4 12.5 9 18 20 6',
+      chevronLeft: 'M15 5l-7 7 7 7',
+      folder: 'M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z',
+      download: 'M12 4v11m0 0 4-4m-4 4-4-4M4 19h16',
+      alert: 'M12 4 2.5 20h19ZM12 10v4m0 3h.01',
+      external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+      refresh: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5'
+    }
+
+    function Icon({ name, size = 15 }) {
+      const path = PATHS[name]
+      if (!path) return null
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true'
+      }, h('path', { d: path }))
+    }
+
+    /* ------------------------------------------------------------- the mark */
+
+    // Traced from branding/logo-mark.png rather than hand-drawn: the chevron and
+    // the bolt are the company's own artwork, and an approximation reads as a
+    // different logo at sidebar size. Same paths as icon.svg.
+    const CHEVRON = 'M 496.43 39.15 L 957.98 499.79 L 790.73 662.15 L 490.37 366.32 L 195.85 660.85 L 33.68 502.63 Z'
+    const BOLT = 'M 470.06 470.86 L 660.33 470.86 L 570.87 616.68 L 693.21 616.68 L 379.88 796.12 L 446.7 668.99 L 336.29 668.99 Z'
+
+    function Mark({ size = 20 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 1000 1000', fill: 'none', 'aria-hidden': 'true' },
+        h('path', { d: CHEVRON, fill: '#9C9EA1' }),
+        h('path', { d: BOLT, fill: '#A1945D' }))
+    }
+
+    /* ---------------------------------------------------------- primitives */
+
+    function Button({ children, onClick, kind = '', disabled, title, icon, ...rest }) {
+      return h('button', {
+        type: 'button', className: `fc-btn ${kind}`.trim(), onClick, disabled, title, ...rest
+      }, icon ? h(Icon, { name: icon }) : null, children)
+    }
+
+    function IconButton({ name, label, onClick, tone = '' }) {
+      return h('button', {
+        type: 'button', className: `fc-icon ${tone}`.trim(), title: label, 'aria-label': label,
+        onClick: event => { event.stopPropagation(); onClick(event) }
+      }, h(Icon, { name }))
+    }
+
+    function Chip({ state, children }) {
+      const tone = state === 'ok' || state === 'complete' || state === 'accepted' ? 'fc-ok'
+        : state === 'missing' || state === 'error' ? 'fc-error'
+          : state === 'broken' || state === 'outdated' || state === 'scheduled' ? 'fc-warn'
+            : state === 'in-progress' || state === 'sent' ? 'fc-busy' : 'fc-idle'
+      return h('span', { className: `fc-chip ${tone}` }, children ?? titleWord(state))
+    }
+
+    function Field({ label, hint, wide, children }) {
       return h('label', { className: `fc-field${wide ? ' wide' : ''}` },
         h('span', null, label),
-        kind === 'textarea'
-          ? h('textarea', { value: value ?? '', onChange: event => onChange(event.target.value), ...rest })
-          : h('input', { type: kind === 'number' ? 'number' : 'text', value: value ?? '', onChange: event => onChange(kind === 'number' ? event.target.value : event.target.value), ...rest }),
+        children,
         hint ? h('span', { className: 'fc-status' }, hint) : null)
     }
 
-    function Badge({ state }) {
-      const cls = state === 'ok' ? 'fc-ok' : (state === 'missing' ? 'fc-error' : (state === 'broken' || state === 'outdated' ? 'fc-warn' : 'fc-idle'))
-      return h('span', { className: `fc-badge ${cls}` }, state)
+    function TextInput({ value, onChange, placeholder, type = 'text', ...rest }) {
+      // autoComplete is off on purpose: an empty date field can be filled by
+      // the browser and the change fires, which writes a date nobody typed
+      // into the record. Nothing here is worth autofilling.
+      return h('input', {
+        type, value: value ?? '', placeholder, autoComplete: 'off', ...rest,
+        onChange: event => onChange(event.target.value)
+      })
     }
 
-    function OutputLinks({ files }) {
-      if (!files?.length) return null
-      return h('div', { className: 'fc-out' },
-        files.filter(entry => entry.kind === 'docx' || entry.kind === 'pdf').map(entry =>
-          h('a', { key: entry.path, href: fileLink(baseName(entry.path)), target: '_blank', rel: 'noreferrer' },
-            `${entry.kind.toUpperCase()} — ${baseName(entry.path)}`)),
-        files.filter(entry => entry.kind === 'warning').map((entry, index) =>
-          h('span', { key: `w${index}`, className: 'fc-status' }, entry.message)))
+    function TextArea({ value, onChange, placeholder, rows = 4 }) {
+      return h('textarea', {
+        value: value ?? '', rows, placeholder, autoComplete: 'off',
+        onChange: event => onChange(event.target.value)
+      })
+    }
+
+    function Select({ value, onChange, options, blank }) {
+      // A record can carry a value that is no longer on the list (an old
+      // service type, a type deleted from the setup sheet). Without an option
+      // for it the control silently shows the blank one.
+      const current = value === undefined || value === null ? '' : String(value)
+      const list = options.map(option => ({ value: String(option.value ?? option), label: option.label ?? option }))
+      const missing = current && !list.some(option => option.value === current)
+      if (missing) list.unshift({ value: current, label: current })
+      return h('select', { value: current, onChange: event => onChange(event.target.value) },
+        blank === undefined ? null : h('option', { value: '' }, blank),
+        list.map(option => h('option', { key: option.value, value: option.value }, option.label)))
+    }
+
+    function Empty({ children }) {
+      return h('div', { className: 'fc-empty' }, children ?? t('common.empty'))
+    }
+
+    function Banner({ title, children, icon = 'alert' }) {
+      return h('div', { className: 'fc-banner' },
+        h('span', { className: 'fc-warn' }, h(Icon, { name: icon, size: 16 })),
+        h('div', null, h('b', { style: { fontSize: '12px' } }, title), children ? h('p', null, children) : null))
     }
 
     function Warnings({ items }) {
@@ -240,631 +614,1351 @@ window.__ModuleLoader__.load({
       return h('ul', { className: 'fc-warnings' }, items.map((item, index) => h('li', { key: index }, item)))
     }
 
-    /* ---------------------------------------------------- the Fromm mark */
 
-    // The same two paths as icon.svg and branding/logo.svg (chevron + bolt from
-    // ConnectBranding). Drawn inline rather than loaded as an <img> so the icon
-    // stays crisp at the sidebar's 16–20 px and needs no asset route.
-    function Mark({ size = 20 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 298 298', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: 'M 149 17 L 298 149 L 248 169 L 149 77 L 50 169 L 0 149 Z', fill: '#9090A0' }),
-        h('path', { d: 'M 118 178 L 180 178 L 158 218 L 210 218 L 98 281 L 120 228 L 88 228 Z', fill: '#A09050' }))
+    /* --------------------------------------------------------------- hooks */
+
+    function useLoader(load, deps) {
+      const [value, setValue] = useState(null)
+      const [error, setError] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const loadRef = useRef(load)
+      loadRef.current = load
+      useEffect(() => {
+        let alive = true
+        setLoading(true)
+        loadRef.current()
+          .then(next => { if (alive) { setValue(next); setError(null) } })
+          .catch(caught => { if (alive) setError(caught) })
+          .finally(() => { if (alive) setLoading(false) })
+        return () => { alive = false }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, deps)
+      return { value, error, loading, setValue }
     }
 
-    /* ---------------------------------------------------- service calls */
+    function useToasts() {
+      const [items, setItems] = useState([])
+      const close = useCallback(id => setItems(list => list.filter(item => item.id !== id)), [])
+      const push = useCallback(toast => {
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        setItems(list => [...list.slice(-3), { id, ...toast }])
+        const life = toast.life ?? (toast.action ? 9000 : 4500)
+        setTimeout(() => close(id), life)
+        return id
+      }, [close])
+      return { items, push, close }
+    }
 
-    function emptyCall(settings) {
-      return {
-        customer: '', site: '', contact: '', serviceDates: '', serviceType: '',
-        equipment: '', notes: '', technician: settings?.technician ?? '',
-        timeEntries: [], timer: null, polished: null, files: []
+    /**
+     * One record, edited in place and autosaved.
+     *
+     * Saves are debounced; each save sends the whole record so the Host has one
+     * shape to validate. A save that finishes after a newer edit is ignored by
+     * comparing a sequence number rather than trusting arrival order.
+     */
+    function useRecord(kind, id, toast, onChanged) {
+      const [record, setRecord] = useState(null)
+      const [error, setError] = useState(null)
+      const [status, setStatus] = useState('idle')
+      const ref = useRef(null)
+      const timer = useRef(null)
+      const seq = useRef(0)
+
+      const load = useCallback(async () => {
+        try {
+          const payload = await api(`${ROUTES.record}?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`)
+          ref.current = payload.record
+          setRecord(payload.record)
+          setError(null)
+        } catch (caught) {
+          setError(caught)
+        }
+      }, [kind, id])
+
+      useEffect(() => {
+        ref.current = null
+        setRecord(null)
+        load()
+      }, [load])
+
+      useEffect(() => () => clearTimeout(timer.current), [])
+
+      const flush = useCallback(async next => {
+        const mine = ++seq.current
+        setStatus('saving')
+        try {
+          const payload = await api(ROUTES.record, { method: 'POST', body: { kind, record: next } })
+          if (mine !== seq.current) return
+          ref.current = payload.record
+          setRecord(payload.record)
+          setStatus('saved')
+          onChanged?.()
+        } catch (caught) {
+          if (mine !== seq.current) return
+          setStatus('error')
+          toast.push({ tone: 'error', title: t('error.title'), description: caught.message })
+        }
+      }, [kind, onChanged, toast])
+
+      const apply = useCallback(mutator => {
+        const previous = ref.current
+        if (!previous) return
+        const next = typeof mutator === 'function' ? mutator(previous) : { ...previous, ...mutator }
+        ref.current = next
+        setRecord(next)
+        setStatus('dirty')
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => flush(next), 550)
+      }, [flush])
+
+      const save = useCallback(async () => {
+        clearTimeout(timer.current)
+        if (ref.current) await flush(ref.current)
+      }, [flush])
+
+      const replace = useCallback(next => {
+        ref.current = next
+        setRecord(next)
+        setStatus('saved')
+      }, [])
+
+      return { record, error, status, apply, save, reload: load, replace }
+    }
+
+    /* ------------------------------------------------------------- surfaces */
+
+    function ToastHost({ toasts, close }) {
+      if (!toasts.items.length) return null
+      return h('div', { className: 'fc-toasts' }, toasts.items.map(item =>
+        h('div', { key: item.id, className: 'fc-toast' },
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('b', { className: item.tone === 'error' ? 'fc-error' : '' }, item.title),
+            item.description ? h('p', null, item.description) : null,
+            item.action ? h('div', { className: 'fc-actions' },
+              h(Button, {
+                kind: 'ghost',
+                onClick: async () => {
+                  close(item.id)
+                  try { await item.action.run() } catch (caught) { toasts.push({ tone: 'error', title: t('common.error'), description: caught.message }) }
+                }
+              }, item.action.label)) : null),
+          h(IconButton, { name: 'x', label: t('common.close'), onClick: () => close(item.id) }))))
+    }
+
+    function Dialog({ title, children, onClose, footer }) {
+      useEffect(() => {
+        const onKey = event => { if (event.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [onClose])
+      return h('div', { className: 'fc-dialog', onMouseDown: event => { if (event.target === event.currentTarget) onClose() } },
+        h('div', { className: 'fc-dialog-box' },
+          h('h3', null, title),
+          children,
+          footer ? h('div', { className: 'fc-actions' }, footer) : null))
+    }
+
+    function PdfViewer({ url, name, onClose }) {
+      return h('div', { className: 'fc-viewer' },
+        h('div', { className: 'fc-viewer-bar' },
+          h('b', null, name),
+          h('span', { className: 'fc-spacer' }),
+          h('a', { className: 'fc-btn', href: url, target: '_blank', rel: 'noreferrer' }, h(Icon, { name: 'external' }), 'New tab'),
+          h(Button, { kind: 'ghost', onClick: onClose }, h(Icon, { name: 'x' }), t('common.close'))),
+        h('iframe', { src: url, title: name }))
+    }
+
+    /* ---------------------------------------------------------- shared bits */
+
+    function SearchBox({ value, onChange, placeholder }) {
+      return h('div', { className: 'fc-search' },
+        h('span', { className: 'fc-idle' }, h(Icon, { name: 'search', size: 14 })),
+        h('input', { value: value ?? '', placeholder: placeholder ?? t('common.search'), onChange: event => onChange(event.target.value) }))
+    }
+
+    // A render error inside this page would otherwise take the shell's main
+    // slot down to an empty panel with no explanation.
+    class Boundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      render() {
+        if (!this.state.error) return this.props.children
+        return h('div', { className: 'fc-section' },
+          h(Banner, { title: t('error.title') }),
+          h('p', { className: 'fc-hint' }, t('error.hint')),
+          h('pre', { className: 'fc-mono', style: { whiteSpace: 'pre-wrap' } }, String(this.state.error.stack || this.state.error)),
+          h('div', { className: 'fc-actions' },
+            h(Button, { kind: 'primary', onClick: () => this.setState({ error: null }) }, t('common.retry'))))
       }
     }
 
-    function formatDuration(ms) {
-      if (!Number.isFinite(ms) || ms < 0) return '0:00'
-      const total = Math.floor(ms / 1000)
-      const hours = Math.floor(total / 3600)
-      const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, '0')
-      const seconds = String(total % 60).padStart(2, '0')
-      return `${hours}:${minutes}:${seconds}`
+    function SaveState({ status }) {
+      const label = status === 'dirty' ? t('common.unsaved')
+        : status === 'saving' ? t('common.saving')
+          : status === 'saved' ? t('common.saved')
+            : status === 'error' ? t('common.error') : ''
+      if (!label) return null
+      const tone = status === 'error' ? 'fc-error' : status === 'saved' ? 'fc-ok' : 'fc-idle'
+      return h('span', { className: `fc-status ${tone}` }, label)
     }
 
-    function formatHours(ms) {
-      return (ms / 3_600_000).toFixed(2)
+    function Documents({ record, toast, onChanged }) {
+      const groups = record?.files ?? []
+      const [preview, setPreview] = useState(null)
+      if (!groups.length) return h(Empty, null, t('common.empty'))
+      const reveal = async path => {
+        try {
+          const payload = await api(ROUTES.document, { method: 'POST', body: { path } })
+          toast.push({ title: payload.message ?? t('common.reveal') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+      return h('div', null,
+        preview ? h(PdfViewer, { url: fileLink(baseName(preview)), name: baseName(preview), onClose: () => setPreview(null) }) : null,
+        groups.map(group => h('div', { key: group.base, className: 'fc-doc' },
+          h('span', { className: 'fc-idle' }, h(Icon, { name: 'file', size: 14 })),
+          h('b', { title: group.out }, group.base),
+          h('span', { className: 'fc-spacer' }),
+          (group.files ?? []).map(file => h(Button, {
+            key: file.path,
+            kind: 'ghost',
+            onClick: () => (file.kind === 'pdf' ? setPreview(file.path) : reveal(file.path))
+          }, file.kind.toUpperCase())),
+          h(IconButton, { name: 'folder', label: t('common.reveal'), onClick: () => reveal((group.files?.[0] ?? {}).path) }),
+          h(IconButton, {
+            name: 'x',
+            label: t('common.delete'),
+            onClick: async () => {
+              try {
+                await api(ROUTES.document, { method: 'POST', body: { action: 'forget', number: record.id, base: group.base } })
+                onChanged?.()
+                toast.push({ title: t('common.deleted', { id: group.base }) })
+              } catch (caught) {
+                toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+              }
+            }
+          }))))
     }
 
-    function TimerPanel({ record, categories, onAction, busy }) {
-      const [, tick] = useState(0)
-      const running = record?.timer?.startedAtMs ?? null
+    function RecordActions({ kind, id, onOpen, onRename, onDelete }) {
+      return h('div', { className: 'fc-row-actions' },
+        h(IconButton, { name: 'pencil', label: t('common.rename'), onClick: () => onRename(id) }),
+        h(IconButton, { name: 'trash', label: t('common.delete'), tone: 'fc-error', onClick: () => onDelete(id) }))
+    }
+
+    /* ------------------------------------------------------------ overview */
+
+    function HomeView({ state, open, onOpenRecord }) {
+      const stats = state?.stats ?? {}
+      const [recent, setRecent] = useState([])
+      useEffect(() => {
+        let alive = true
+        Promise.all([
+          api(`${ROUTES.records}?kind=call`),
+          api(`${ROUTES.records}?kind=quote`)
+        ]).then(([calls, quotes]) => {
+          if (!alive) return
+          const merged = [
+            ...(calls.records ?? []).map(record => ({ ...record, kind: 'call' })),
+            ...(quotes.records ?? []).map(record => ({ ...record, kind: 'quote' }))
+          ].sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))).slice(0, 6)
+          setRecent(merged)
+        }).catch(() => {})
+        return () => { alive = false }
+      }, [stats.calls, stats.quotes])
+
+      const attention = []
+      for (const record of recent) {
+        if (record.kind === 'call') {
+          if (record.status !== 'complete' && !(record.noteEntries ?? []).length) {
+            attention.push(h('div', { key: record.id, className: 'fc-status' },
+              h('b', null, record.id), ' ', record.customer || '—', ' ', t('home.noNotes')))
+            if (attention.length >= 3) break
+          }
+        }
+      }
+
+      const tiles = [
+        [stats.callsOpen ?? 0, t('home.openCalls'), () => open('calls')],
+        [stats.quotesDraft ?? 0, t('home.draftQuotes'), () => open('quotes')],
+        [formatMinutes(stats.minutes ?? 0), t('home.hours'), () => open('calls')],
+        [stats.customers ?? 0, t('home.customers'), () => open('customers')]
+      ]
+
+      return h('div', null,
+        h('h2', null, t('home.title')),
+        h('p', { className: 'fc-lede' }, t('page.subtitle')),
+        state?.legacyImport?.imported ? h(Banner, { title: fill(t('home.legacy'), { n: state.legacyImport.imported }) }) : null,
+        h('div', { className: 'fc-tiles' }, tiles.map(([value, label, onClick]) =>
+          h('button', { key: label, type: 'button', className: 'fc-tile', style: { textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }, onClick },
+            h('b', null, value), h('span', null, label)))),
+        h('div', { className: 'fc-split' },
+          h('div', null,
+            h('div', { className: 'fc-card-head' }, h('h3', null, t('home.attention'))),
+            attention.length ? h('div', { className: 'fc-card' }, h('div', { className: 'fc-list' }, attention)) : h('p', { className: 'fc-hint' }, t('home.attentionEmpty'))),
+          h('div', null,
+            h('div', { className: 'fc-card-head' }, h('h3', null, t('home.recent'))),
+            recent.length ? h('div', { className: 'fc-rows' }, recent.map(record =>
+              h('button', { key: record.id, type: 'button', className: 'fc-row', onClick: () => onOpenRecord(record.kind, record.id) },
+                h('span', { className: 'fc-row-main' },
+                  h('b', null, `${record.id} · ${record.customer || t('common.none')}`),
+                  h('span', null, record.kind === 'call'
+                    ? [record.site, record.serviceType, formatWhen(record.updatedAt)].filter(Boolean).join(' · ')
+                    : [record.projectName, record.status, formatWhen(record.updatedAt)].filter(Boolean).join(' · '))),
+                h('span', { className: 'fc-idle' }, h(Icon, { name: record.kind === 'call' ? 'wrench' : 'file', size: 14 }))))) : h(Empty, null, t('home.recentEmpty')))))
+    }
+
+    /* -------------------------------------------------------- service calls */
+
+    function CallsView({ state, toast, open, bump, revision }) {
+      const [query, setQuery] = useState('')
+      const [creating, setCreating] = useState(false)
+      const [draft, setDraft] = useState({ customer: '', site: '', serviceType: '' })
+      const [busy, setBusy] = useState(false)
+      const [renaming, setRenaming] = useState(null)
+      const list = useLoader(() => api(`${ROUTES.records}?kind=call${query ? `&search=${encodeURIComponent(query)}` : ''}`), [query, revision, state?.stats?.calls])
+      const records = list.value?.records ?? []
+      const customers = useLoader(() => api(ROUTES.customers), [revision])
+
+      const create = async () => {
+        setBusy(true)
+        try {
+          const payload = await api(ROUTES.record, { method: 'POST', body: { kind: 'calls', record: { ...draft } } })
+          setCreating(false)
+          setDraft({ customer: '', site: '', serviceType: '' })
+          bump()
+          open('calls', payload.record.id)
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const remove = async id => {
+        try {
+          const payload = await api(ROUTES.delete, { method: 'POST', body: { kind: 'calls', id } })
+          bump()
+          toast.push({
+            title: fill(t('common.deleted'), { id }),
+            action: {
+              label: t('common.undo'),
+              run: async () => {
+                await api(ROUTES.record, { method: 'POST', body: { kind: 'calls', record: payload.record } })
+                bump()
+                toast.push({ title: fill(t('common.restored'), { id }) })
+              }
+            }
+          })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      return h('div', null,
+        h('h2', null, t('calls.title')),
+        h('p', { className: 'fc-lede' }, t('calls.hint')),
+        h('div', { className: 'fc-actions', style: { marginBottom: '12px' } },
+          h(SearchBox, { value: query, onChange: setQuery }),
+          h('span', { className: 'fc-spacer' }),
+          h(Button, { kind: 'primary', icon: 'plus', onClick: () => setCreating(value => !value) }, t('calls.new'))),
+        creating ? h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('calls.new')), h('span', { className: 'fc-status' }, t('calls.newHint'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('calls.customer') },
+              h(TextInput, {
+                value: draft.customer,
+                onChange: value => setDraft(current => ({ ...current, customer: value })),
+                placeholder: 'Riverbend Packaging Co.',
+                list: 'fc-customers'
+              })),
+            h(Field, { label: t('calls.site') },
+              h(TextInput, { value: draft.site, onChange: value => setDraft(current => ({ ...current, site: value })) })),
+            h(Field, { label: t('calls.serviceType') },
+              h(Select, {
+                value: draft.serviceType,
+                onChange: value => setDraft(current => ({ ...current, serviceType: value })),
+                blank: '—',
+                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
+              }))),
+          h('datalist', { id: 'fc-customers' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
+          h('div', { className: 'fc-actions' },
+            h(Button, { kind: 'primary', disabled: busy, onClick: create }, busy ? t('common.loading') : t('common.create')),
+            h(Button, { kind: 'ghost', onClick: () => setCreating(false) }, t('common.cancel')))) : null,
+        list.loading ? h('p', { className: 'fc-status' }, t('common.loading'))
+          : list.error ? h(Banner, { title: t('common.error') }, list.error.message)
+            : records.length ? h('div', { className: 'fc-card', style: { padding: '4px 6px' } },
+              h('div', { className: 'fc-rows' }, records.map(record =>
+                h('div', {
+                  key: record.id, className: 'fc-row', role: 'button', tabIndex: 0,
+                  onClick: () => open('calls', record.id),
+                  onKeyDown: event => { if (event.key === 'Enter') open('calls', record.id) }
+                },
+                  h('span', { className: 'fc-row-main' },
+                    h('b', null, `${record.id} · ${record.customer || t('common.none')}`),
+                    h('span', null, [
+                      record.site,
+                      record.serviceType,
+                      countOf((record.noteEntries ?? []).length, 'note'),
+                      formatMinutes(record.totalMinutes ?? 0),
+                      formatWhen(record.updatedAt)
+                    ].filter(Boolean).join(' · '))),
+                  h('span', { className: 'fc-actions tight' },
+                    h(Chip, { state: record.status }),
+                    h(RecordActions, { kind: 'calls', id: record.id, onOpen: open, onRename: setRenaming, onDelete: remove }))))))
+              : h(Empty, null, t('common.empty')),
+        renaming ? h(RenameDialog, {
+          kind: 'calls',
+          id: renaming,
+          onClose: () => setRenaming(null),
+          onDone: next => { setRenaming(null); bump(); toast.push({ title: fill(t('common.renamed'), { id: next }) }) },
+          toast
+        }) : null)
+    }
+
+    function RenameDialog({ kind, id, onClose, onDone, toast }) {
+      const [value, setValue] = useState(id)
+      const [busy, setBusy] = useState(false)
+      const submit = async () => {
+        setBusy(true)
+        try {
+          const payload = await api(ROUTES.rename, { method: 'POST', body: { kind, id, to: value } })
+          onDone(payload.record?.id ?? value)
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h(Dialog, {
+        title: `${t('common.rename')} ${id}`,
+        onClose,
+        footer: [
+          h(Button, { key: 'cancel', kind: 'ghost', onClick: onClose }, t('common.cancel')),
+          h(Button, { key: 'ok', kind: 'primary', disabled: busy || !value.trim(), onClick: submit }, t('common.save'))
+        ]
+      }, h(Field, { label: t('common.rename') },
+        h(TextInput, { value, onChange: setValue, autoFocus: true, onKeyDown: event => { if (event.key === 'Enter') submit() } })))
+    }
+
+    function TimerPanel({ record, state, toast, reload }) {
+      const [category, setCategory] = useState(record.timer?.category ?? state?.timeCategories?.[0]?.id ?? '')
+      const [now, setNow] = useState(Date.now())
+      const running = Boolean(record.timer?.startedAtMs)
+
       useEffect(() => {
         if (!running) return undefined
-        const id = setInterval(() => tick(value => value + 1), 1000)
+        const id = setInterval(() => setNow(Date.now()), 1000)
         return () => clearInterval(id)
       }, [running])
 
-      const entries = record?.timeEntries ?? []
-      const totalMs = entries.reduce((sum, entry) => sum + ((entry.endedAtMs ?? 0) - (entry.startedAtMs ?? 0)), 0)
-      const category = record?.timer?.category ?? categories[1]?.id ?? 'labor-onsite'
-      const [pick, setPick] = useState(category)
-      const [billable, setBillable] = useState(true)
+      const send = async action => {
+        try {
+          await api(ROUTES.timer, { method: 'POST', body: { kind: 'call', id: record.id, action, category } })
+          await reload()
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
 
-      if (!record?.id) return h('p', { className: 'fc-status' }, 'Save the service call first, then you can track time against it.')
+      const entries = record.timeEntries ?? []
+      const total = entries.reduce((sum, entry) => sum + (Number(entry.endedAtMs) - Number(entry.startedAtMs) || 0), 0) / MINUTE
+      const live = running ? Math.max(0, now - record.timer.startedAtMs) / MINUTE : 0
 
       return h('div', null,
         h('div', { className: 'fc-timer' },
-          h('span', { className: 'fc-clock' }, running ? formatDuration(Date.now() - running) : '0:00:00'),
           running
-            ? h('button', { className: 'fc-btn primary', disabled: busy, onClick: () => onAction('stop') }, 'Stop and log')
-            : h('span', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-              h('select', { value: pick, onChange: event => setPick(event.target.value) },
-                categories.map(entry => h('option', { key: entry.id, value: entry.id }, entry.label))),
-              h('label', { style: { fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' } },
-                h('input', { type: 'checkbox', checked: billable, onChange: event => setBillable(event.target.checked) }),
-                'Billable'),
-              h('button', { className: 'fc-btn primary', disabled: busy, onClick: () => onAction('start', { category: pick, billable }) }, 'Start timer'))),
-        entries.length
-          ? h('div', { style: { marginTop: 12 } },
-            h('table', { className: 'fc-table' },
-              h('thead', null, h('tr', null, h('th', null, 'Started'), h('th', null, 'Category'), h('th', null, 'Billable'), h('th', null, 'Hours'))),
-              h('tbody', null, entries.map((entry, index) =>
-                h('tr', { key: entry.id ?? index },
-                  h('td', null, String(entry.startedAt ?? '').slice(0, 16).replace('T', ' ')),
-                  h('td', null, categories.find(item => item.id === entry.category)?.label ?? entry.category ?? ''),
-                  h('td', null, entry.billable ? 'yes' : 'no'),
-                  h('td', null, formatHours((entry.endedAtMs ?? 0) - (entry.startedAtMs ?? 0))))))),
-            h('p', { className: 'fc-status', style: { marginTop: 6 } }, `Total ${formatHours(totalMs)} h`))
-          : h('p', { className: 'fc-status', style: { marginTop: 8 } }, 'No time logged yet.'))
+            ? h('span', { className: 'fc-clock' }, formatElapsed(live * MINUTE))
+            : h('span', { className: 'fc-clock fc-idle' }, '00:00:00'),
+          running
+            ? h(Button, { kind: 'primary', icon: 'stop', onClick: () => send('stop') }, t('calls.timerStop'))
+            : h(Button, { icon: 'play', onClick: () => send('start') }, t('calls.timerStart')),
+          h('span', { className: 'fc-field', style: { minWidth: '160px' } },
+            h(Select, {
+              value: running ? record.timer.category : category,
+              onChange: value => setCategory(value),
+              options: (state?.timeCategories ?? []).map(entry => ({ value: entry.id, label: entry.label }))
+            })),
+          h('span', { className: 'fc-spacer' }),
+          h('span', { className: 'fc-status' }, `${t('calls.total')}: ${formatMinutes(total + (running ? live : 0))}`)),
+        entries.length ? h('table', { className: 'fc-table', style: { marginTop: '10px' } },
+          h('thead', null, h('tr', null,
+            h('th', null, t('calls.category')),
+            h('th', null, t('calls.billable')),
+            h('th', null, 'Start'),
+            h('th', null, t('calls.total')))),
+          h('tbody', null, entries.map(entry => h('tr', { key: entry.id },
+            h('td', null, entry.category),
+            h('td', null, entry.billable ? h('span', { className: 'fc-ok' }, t('calls.billable')) : h('span', { className: 'fc-idle' }, t('calls.nonBillable'))),
+            h('td', { className: 'fc-nowrap' }, formatDay(entry.startedAt)),
+            h('td', { className: 'fc-num' }, formatMinutes((entry.endedAtMs - entry.startedAtMs) / MINUTE))))))
+          : h('p', { className: 'fc-hint', style: { marginTop: '8px' } }, t('calls.noEntries')))
     }
 
-    function CallEditor({ record, settings, categories, onSaved, onDelete, t }) {
-      const [draft, setDraft] = useState(record)
-      const [status, setStatus] = useState('saved')
-      const [busy, setBusy] = useState(null)
-      const [result, setResult] = useState(null)
-      const saveTimer = useRef(null)
-      const lastSaved = useRef(record.updatedAt)
-
-      // Adopt server-side changes (timer, polish, report) without losing edits
-      // that have not been saved yet: only reset when the record identity changed.
-      useEffect(() => {
-        setDraft(current => (current.id === record.id && current.updatedAt === record.updatedAt ? current : record))
-        lastSaved.current = record.updatedAt
-      }, [record])
-
-      const patch = useCallback((changes) => {
-        setDraft(current => ({ ...current, ...changes }))
-        if (!draft.id) return
-        clearTimeout(saveTimer.current)
-        setStatus('dirty')
-        saveTimer.current = setTimeout(() => persist({ ...draft, ...changes }), 900)
-      }, [draft])
-
-      useEffect(() => () => clearTimeout(saveTimer.current), [])
-
-      async function persist(payload) {
-        setStatus('saving')
+    function NotesPanel({ record, toast, reload }) {
+      const [text, setText] = useState('')
+      const [busy, setBusy] = useState(false)
+      const add = async () => {
+        if (!text.trim()) return
+        setBusy(true)
         try {
-          const response = await api(ROUTES.record, { method: 'POST', body: { kind: 'call', record: payload, expectedUpdatedAt: lastSaved.current } })
-          lastSaved.current = response.record.updatedAt
-          setDraft(response.record)
-          setStatus('saved')
-          onSaved?.(response.record)
-          return response.record
-        } catch (error) {
-          setStatus('error')
-          setResult({ error: error.message })
-          throw error
-        }
-      }
-
-      async function withBusy(key, run) {
-        setBusy(key)
-        setResult(null)
-        try {
-          return await run()
-        } catch (error) {
-          setResult({ error: error.message })
-          return null
+          await api(ROUTES.note, { method: 'POST', body: { id: record.id, text } })
+          setText('')
+          await reload()
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         } finally {
-          setBusy(null)
+          setBusy(false)
+        }
+      }
+      const entries = record.noteEntries ?? []
+      return h('div', null,
+        entries.length ? h('div', null, entries.map(entry => h('div', { key: entry.id, className: 'fc-note' },
+          h('header', null,
+            h(Icon, { name: 'clock', size: 12 }),
+            h('span', null, formatWhen(entry.at)),
+            h('span', { className: 'fc-spacer' }),
+            h('button', {
+              type: 'button', className: 'fc-icon', title: t('calls.deleteNote'),
+              onClick: async () => {
+                try {
+                  await api(ROUTES.note, { method: 'POST', body: { id: record.id, action: 'delete', noteId: entry.id } })
+                  await reload()
+                } catch (caught) {
+                  toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+                }
+              }
+            }, h(Icon, { name: 'trash', size: 12 }))),
+          h('p', null, entry.text ?? entry.body)))) : h('p', { className: 'fc-hint' }, t('calls.noNotes')),
+        h('div', { style: { marginTop: '8px' } },
+          h(TextArea, {
+            value: text,
+            rows: 3,
+            placeholder: t('calls.notePlaceholder'),
+            onChange: setText,
+            onKeyDown: event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) add() }
+          }),
+          h('div', { className: 'fc-actions' },
+            h(Button, { kind: 'primary', disabled: busy || !text.trim(), onClick: add }, t('calls.addNote')))))
+    }
+
+    const POLISH_KEYS = ['issueSummary', 'troubleshootingSteps', 'findings', 'correctiveAction', 'recommendations']
+    const SECTION_LABELS = {
+      issueSummary: 'Issue summary',
+      troubleshootingSteps: 'Initial troubleshooting steps',
+      findings: 'Findings and engineering assessment',
+      correctiveAction: 'Corrective action taken',
+      recommendations: 'Recommendations / next steps'
+    }
+
+    function PolishedPanel({ record, apply, toast }) {
+      const [busy, setBusy] = useState(false)
+      const polished = record.polished ?? {}
+
+      const run = async () => {
+        setBusy(true)
+        try {
+          const payload = await api(ROUTES.polish, {
+            method: 'POST',
+            body: {
+              id: record.id,
+              notes: record.notes,
+              customer: record.customer,
+              serviceType: record.serviceType,
+              equipment: record.equipment
+            }
+          })
+          apply(current => ({ ...current, polished: { ...(current.polished ?? {}), ...payload.sections } }))
+          toast.push({ title: t('calls.polished') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('toast.aiFailed'), description: caught.message })
+        } finally {
+          setBusy(false)
         }
       }
 
-      async function timer(action, extra) {
-        await withBusy('timer', async () => {
-          const response = await api(ROUTES.timer, { method: 'POST', body: { kind: 'call', id: draft.id, action, ...extra } })
-          setDraft(response.record)
-          lastSaved.current = response.record.updatedAt
-          onSaved?.(response.record)
-        })
-      }
+      const set = (key, value) => apply(current => ({ ...current, polished: { ...(current.polished ?? {}), [key]: value } }))
 
-      async function polish() {
-        await withBusy('polish', async () => {
-          const saved = await persist(draft)
-          const response = await api(ROUTES.polish, { method: 'POST', body: { notes: saved.notes, customer: saved.customer, serviceType: saved.serviceType, equipment: saved.equipment } })
-          const next = { ...saved, polished: response.sections }
-          const persisted = await persist(next)
-          setDraft(persisted)
-          setResult({ kind: 'polish', sections: response.sections })
-        })
-      }
-
-      async function report() {
-        await withBusy('report', async () => {
-          await persist(draft)
-          const response = await api(ROUTES.report, { method: 'POST', body: { id: draft.id } })
-          setResult({ kind: 'report', out: response.out, files: response.files, warnings: response.warnings, missingFonts: response.missingFonts })
-          onSaved?.()
-        })
-      }
-
-      const polished = draft.polished ?? null
-      const sectionKeys = ['issueSummary', 'troubleshootingSteps', 'findings', 'correctiveAction', 'recommendations']
-      const sectionLabels = {
-        issueSummary: 'Issue summary', troubleshootingSteps: 'Initial troubleshooting steps', findings: 'Findings and engineering assessment',
-        correctiveAction: 'Corrective action taken', recommendations: 'Recommendations / next steps'
-      }
-
-      return h('div', null,
-        h('div', { className: 'fc-card' },
-          h('h3', null, draft.id ?? 'New service call'),
-          h('div', { className: 'fc-fields' },
-            Field({ label: t('calls.customer'), value: draft.customer, onChange: value => patch({ customer: value }) }),
-            Field({ label: t('calls.site'), value: draft.site, onChange: value => patch({ site: value }) }),
-            Field({ label: t('calls.contact'), value: draft.contact, onChange: value => patch({ contact: value }) }),
-            Field({ label: t('calls.dates'), value: draft.serviceDates, onChange: value => patch({ serviceDates: value }), placeholder: '2026-03-04 to 2026-03-05' }),
-            Field({ label: t('calls.serviceType'), value: draft.serviceType, onChange: value => patch({ serviceType: value }) }),
-            Field({ label: t('calls.equipment'), value: draft.equipment, onChange: value => patch({ equipment: value }) }),
-            Field({ label: t('calls.technician'), value: draft.technician, onChange: value => patch({ technician: value }) })),
-          h('div', { style: { marginTop: 12 } },
-            Field({ label: t('calls.notes'), value: draft.notes, onChange: value => patch({ notes: value }), kind: 'textarea', wide: true, hint: t('calls.notesHint') })),
-          h('div', { className: 'fc-actions' },
-            h('span', { className: 'fc-status' }, status === 'saving' ? t('common.saving') : status === 'error' ? 'Not saved' : status === 'dirty' ? 'Unsaved changes' : t('common.saved')),
-            h('button', { className: 'fc-btn', onClick: () => persist(draft) }, t('common.save')),
-            draft.id ? h('button', { className: 'fc-btn', onClick: () => onDelete(draft.id) }, t('common.delete')) : null)),
-
-        h('div', { className: 'fc-card' },
-          h('h3', null, t('calls.time')),
-          TimerPanel({ record: draft, categories, busy, onAction: timer }),
-          h('p', { className: 'fc-status', style: { marginTop: 10 } }, t('calls.reportHint'))),
-
-        h('div', { className: 'fc-card' },
+      return h('div', { className: 'fc-section' },
+        h('header', null,
           h('h3', null, t('calls.polished')),
-          polished
-            ? h('div', null, sectionKeys.map(key =>
-              h('div', { key, style: { marginBottom: 10 } },
-                Field({ label: sectionLabels[key], value: polished[key] ?? '', onChange: value => patch({ polished: { ...polished, [key]: value } }), kind: 'textarea', wide: true }))))
-            : h('p', { className: 'fc-status' }, t('calls.polishedHint')),
-          h('div', { className: 'fc-actions' },
-            h('button', { className: 'fc-btn', disabled: busy !== null || !draft.notes, onClick: polish }, busy === 'polish' ? t('calls.polishing') : t('calls.polish')))),
-
-        h('div', { className: 'fc-card' },
-          h('h3', null, t('calls.report')),
-          h('div', { className: 'fc-actions' },
-            h('button', { className: 'fc-btn primary', disabled: busy !== null || !draft.id, onClick: report }, busy === 'report' ? 'Generating…' : t('calls.report'))),
-          result?.kind === 'report' ? h(OutputLinks, { files: result.files }) : null,
-          result?.kind === 'report' && result.out ? h('p', { className: 'fc-mono', style: { marginTop: 6 } }, result.out) : null,
-          result?.kind === 'report' ? h(Warnings, { items: [...(result.warnings ?? []), ...(result.missingFonts?.length ? [`Missing fonts in the PDF: ${result.missingFonts.join(', ')}`] : [])] }) : null),
-
-        result?.error ? h('div', { className: 'fc-warnings' }, result.error) : null)
+          h('span', { className: 'fc-spacer' }),
+          h(Button, { icon: 'sparkle', disabled: busy || !(record.noteEntries ?? []).length, onClick: run },
+            busy ? t('calls.polishing') : (polished.issueSummary ? t('calls.repolish') : t('calls.polish')))),
+        h('p', { className: 'fc-hint' }, t('calls.polishedHint')),
+        h('div', { className: 'fc-fields' }, POLISH_KEYS.map(key =>
+          h(Field, { key, label: SECTION_LABELS[key], wide: true },
+            h(TextArea, { rows: key === 'issueSummary' ? 2 : 4, value: polished[key] ?? '', onChange: value => set(key, value) })))))
     }
 
-    function ServiceCallsTab({ settings, t }) {
-      const [records, setRecords] = useState([])
-      const [selected, setSelected] = useState(null)
-      const [loading, setLoading] = useState(true)
-      const [error, setError] = useState('')
+    function CallEditor({ id, state, toast, back, open, bump }) {
+      const { record, error, status, apply, reload } = useRecord('calls', id, toast, bump)
+      const [busy, setBusy] = useState('')
+      const [warnings, setWarnings] = useState([])
+      // The datalist is the customer register, so a name typed here is the same
+      // spelling that links the record to that customer.
+      const customers = useLoader(() => api(ROUTES.customers), [])
 
-      const load = useCallback(async () => {
-        setLoading(true)
+      if (error) return h('div', null, h(Banner, { title: t('common.error') }, error.message))
+      if (!record) return h('p', { className: 'fc-status' }, t('common.loading'))
+
+      const set = (key, value) => apply(current => ({ ...current, [key]: value }))
+      // The Host may hand back either a list or the JSON/comma text an older
+      // database row carried, so never assume an array.
+      const setDates = value => set('serviceDates', toDateList(value))
+
+      const report = async () => {
+        setBusy('report')
         try {
-          const response = await api(`${ROUTES.records}?kind=call`)
-          setRecords(response.records ?? [])
-          setError('')
+          await reload()
+          const payload = await api(ROUTES.report, { method: 'POST', body: { id: record.id } })
+          setWarnings(payload.warnings ?? [])
+          await reload()
+          toast.push({ title: t('calls.reportDone'), description: (payload.files ?? []).map(file => baseName(file.path)).join(', ') })
         } catch (caught) {
-          setError(caught.message)
+          toast.push({ tone: 'error', title: t('toast.reportFailed'), description: caught.message })
         } finally {
-          setLoading(false)
-        }
-      }, [])
-
-      useEffect(() => { load() }, [load])
-
-      async function create() {
-        const draft = emptyCall(settings)
-        try {
-          const response = await api(ROUTES.record, { method: 'POST', body: { kind: 'call', record: draft } })
-          setRecords(current => [response.record, ...current])
-          setSelected(response.record)
-        } catch (caught) {
-          setError(caught.message)
+          setBusy('')
         }
       }
 
-      async function remove(id) {
+      const exportTime = async () => {
         try {
-          await api(ROUTES.delete, { method: 'POST', body: { kind: 'call', id } })
-          setSelected(null)
-          load()
+          const payload = await api(ROUTES.timeExport, { method: 'POST', body: {} })
+          toast.push({ title: t('calls.exported'), description: baseName(payload.path ?? '') })
         } catch (caught) {
-          setError(caught.message)
-        }
-      }
-
-      async function exportTime() {
-        try {
-          const response = await api(ROUTES.timeExport, { method: 'POST', body: {} })
-          setError('')
-          window.open(fileLink(baseName(response.out)), '_blank')
-        } catch (caught) {
-          setError(caught.message)
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         }
       }
 
       return h('div', null,
-        error ? h('div', { className: 'fc-warnings', style: { marginBottom: 12 } }, error) : null,
-        h('div', { className: 'fc-grid' },
-          h('div', null,
-            h('div', { className: 'fc-actions', style: { marginTop: 0, marginBottom: 10 } },
-              h('button', { className: 'fc-btn primary', onClick: create }, t('calls.new')),
-              h('button', { className: 'fc-btn', onClick: exportTime }, t('calls.export'))),
-            loading ? h('div', { className: 'fc-empty' }, t('loading')) : null,
-            !loading && !records.length ? h('div', { className: 'fc-empty' }, t('common.none')) : null,
-            h('div', { className: 'fc-list' }, records.map(record =>
-              h('button', { key: record.id, className: 'fc-item', 'aria-selected': selected?.id === record.id, onClick: () => setSelected(record) },
-                h('strong', null, record.id),
-                h('span', null, [record.customer, record.serviceDates].filter(Boolean).join(' · ') || '—'))))),
-          selected
-            ? h(CallEditor, { key: selected.id, record: selected, settings, categories: settings.timeCategories ?? [], t, onSaved: updated => { if (updated) setRecords(current => current.map(item => item.id === updated.id ? updated : item)); else load() }, onDelete: remove })
-            : h('div', { className: 'fc-empty' }, 'Pick a service call, or start a new one.')))
+        h('div', { className: 'fc-crumbs' },
+          h('button', { type: 'button', onClick: back }, t('nav.calls')),
+          h('span', null, '/'),
+          h('span', { className: 'fc-mono' }, record.id)),
+        h('div', { className: 'fc-title' },
+          h('h2', null, record.id),
+          h(Chip, { state: record.status }),
+          record.timer ? h('span', { className: 'fc-chip fc-busy' }, t('calls.timerRunning')) : null,
+          h('span', { className: 'fc-spacer' }),
+          h(SaveState, { status }),
+          h(Button, { kind: 'primary', icon: 'file', disabled: busy === 'report', onClick: report },
+            busy === 'report' ? t('calls.reporting') : t('calls.report'))),
+
+        warnings.length ? h(Warnings, { items: warnings }) : null,
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('calls.title'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('calls.customer') },
+              h(TextInput, { value: record.customer, onChange: value => set('customer', value), list: 'fc-cust' })),
+            h(Field, { label: t('calls.site') }, h(TextInput, { value: record.site, onChange: value => set('site', value) })),
+            h(Field, { label: t('calls.contact') }, h(TextInput, { value: record.contact, onChange: value => set('contact', value) })),
+            h(Field, { label: t('calls.technician') }, h(TextInput, { value: record.technician, onChange: value => set('technician', value) })),
+            h(Field, { label: t('calls.serviceType') },
+              h(Select, {
+                value: record.serviceType,
+                onChange: value => set('serviceType', value),
+                blank: '—',
+                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
+              })),
+            h(Field, { label: t('calls.status') },
+              h(Select, {
+                value: record.status,
+                onChange: value => set('status', value),
+                options: ['open', 'scheduled', 'in-progress', 'complete'].map(value => ({ value, label: titleWord(value) }))
+              })),
+            h(Field, { label: t('calls.priority') },
+              h(Select, {
+                value: record.priority,
+                onChange: value => set('priority', value),
+                blank: '—',
+                options: ['low', 'normal', 'high', 'emergency'].map(value => ({ value, label: value }))
+              })),
+            h(Field, { label: t('calls.opened') }, h(TextInput, { value: record.openedOn, onChange: value => set('openedOn', value), type: 'date' })),
+            h(Field, { label: t('calls.due') }, h(TextInput, { value: record.dueOn, onChange: value => set('dueOn', value), type: 'date' })),
+            h(Field, { label: t('calls.dates'), hint: t('calls.datesHint') },
+              h(TextInput, { value: toDateList(record.serviceDates).join(', '), onChange: setDates })),
+            h(Field, { label: t('calls.equipment') }, h(TextInput, { value: record.equipment, onChange: value => set('equipment', value) })),
+            h(Field, { label: t('calls.followUp') }, h(TextInput, { value: record.followUp, onChange: value => set('followUp', value) })))),
+        h('datalist', { id: 'fc-cust' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('calls.intake'))),
+          h('p', { className: 'fc-hint' }, t('calls.intakeHint')),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('calls.intakeFrom') }, h(TextInput, { value: record.intakeFrom, onChange: value => set('intakeFrom', value) })),
+            h(Field, { label: t('calls.intakeOn') }, h(TextInput, { value: record.intakeReceivedOn, onChange: value => set('intakeReceivedOn', value), type: 'date' })),
+            h(Field, { label: t('calls.intakeNotes'), wide: true },
+              h(TextArea, { rows: 4, value: record.intakeNotes, onChange: value => set('intakeNotes', value) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('calls.time')), h('span', { className: 'fc-spacer' }),
+            h(Button, { kind: 'ghost', icon: 'download', onClick: exportTime }, t('calls.export'))),
+          h(TimerPanel, { record, state, toast, reload })),
+
+        h('div', { className: 'fc-section', id: 'fc-polish' },
+          h('header', null, h('h3', null, t('calls.notes'))),
+          h('p', { className: 'fc-hint' }, t('calls.notesHint')),
+          h(NotesPanel, { record, toast, reload })),
+
+        h(PolishedPanel, { record, apply, toast }),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('calls.documents'))),
+          h(Documents, { record, toast, onChanged: reload })))
     }
 
-    /* ---------------------------------------------------------- quotes */
+    /* --------------------------------------------------------------- quotes */
 
-    function emptyQuote(settings) {
-      return { customer: '', site: '', projectSummary: '', fields: null, files: [] }
+    function QuotesView({ state, toast, open, bump, revision }) {
+      const [query, setQuery] = useState('')
+      const [creating, setCreating] = useState(false)
+      const [draft, setDraft] = useState({ customer: '', projectSummary: '' })
+      const [renaming, setRenaming] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const list = useLoader(() => api(`${ROUTES.records}?kind=quote${query ? `&search=${encodeURIComponent(query)}` : ''}`), [query, revision, state?.stats?.quotes])
+      const customers = useLoader(() => api(ROUTES.customers), [revision])
+      const records = list.value?.records ?? []
+
+      const create = async (withAi) => {
+        setBusy(true)
+        try {
+          const payload = withAi
+            ? await api(ROUTES.quoteGenerate, { method: 'POST', body: draft })
+            : await api(ROUTES.record, { method: 'POST', body: { kind: 'quotes', record: { ...draft } } })
+          setCreating(false)
+          setDraft({ customer: '', projectSummary: '' })
+          bump()
+          open('quotes', payload.record.id)
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('toast.aiFailed'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const remove = async id => {
+        try {
+          const payload = await api(ROUTES.delete, { method: 'POST', body: { kind: 'quotes', id } })
+          bump()
+          toast.push({
+            title: fill(t('common.deleted'), { id }),
+            action: {
+              label: t('common.undo'),
+              run: async () => {
+                await api(ROUTES.record, { method: 'POST', body: { kind: 'quotes', record: payload.record } })
+                bump()
+                toast.push({ title: fill(t('common.restored'), { id }) })
+              }
+            }
+          })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      return h('div', null,
+        h('h2', null, t('quotes.title')),
+        h('p', { className: 'fc-lede' }, t('quotes.hint')),
+        h('div', { className: 'fc-actions', style: { marginBottom: '12px' } },
+          h(SearchBox, { value: query, onChange: setQuery }),
+          h('span', { className: 'fc-spacer' }),
+          h(Button, { kind: 'primary', icon: 'plus', onClick: () => setCreating(value => !value) }, t('quotes.new'))),
+        creating ? h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.new'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.customer') },
+              h(TextInput, { value: draft.customer, onChange: value => setDraft(current => ({ ...current, customer: value })), list: 'fc-cust2' })),
+            h(Field, { label: t('quotes.summary'), hint: t('quotes.summaryHint'), wide: true },
+              h(TextArea, { rows: 5, value: draft.projectSummary, onChange: value => setDraft(current => ({ ...current, projectSummary: value })) }))),
+          h('datalist', { id: 'fc-cust2' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
+          h('div', { className: 'fc-actions' },
+            h(Button, {
+              kind: 'primary', icon: 'sparkle', disabled: busy || !draft.customer.trim() || !draft.projectSummary.trim(),
+              onClick: () => create(true)
+            }, busy ? t('quotes.drafting') : t('quotes.draft')),
+            h(Button, { disabled: busy || !draft.customer.trim(), onClick: () => create(false) }, t('common.create')),
+            h(Button, { kind: 'ghost', onClick: () => setCreating(false) }, t('common.cancel')))) : null,
+        list.loading ? h('p', { className: 'fc-status' }, t('common.loading'))
+          : list.error ? h(Banner, { title: t('common.error') }, list.error.message)
+            : records.length ? h('div', { className: 'fc-card', style: { padding: '4px 6px' } },
+              h('div', { className: 'fc-rows' }, records.map(record =>
+                h('div', {
+                  key: record.id, className: 'fc-row', role: 'button', tabIndex: 0,
+                  onClick: () => open('quotes', record.id),
+                  onKeyDown: event => { if (event.key === 'Enter') open('quotes', record.id) }
+                },
+                  h('span', { className: 'fc-row-main' },
+                    h('b', null, `${record.id} · ${record.customer || t('common.none')}`),
+                    h('span', null, [record.fields?.projectName, (record.fields?.scopeShort || record.projectSummary || '').slice(0, 100), formatWhen(record.updatedAt)].filter(Boolean).join(' · '))),
+                  h('span', { className: 'fc-actions tight' },
+                    h(Chip, { state: record.status }),
+                    h(RecordActions, { kind: 'quotes', id: record.id, onOpen: open, onRename: setRenaming, onDelete: remove }))))))
+              : h(Empty, null, t('common.empty')),
+        renaming ? h(RenameDialog, {
+          kind: 'quotes',
+          id: renaming,
+          onClose: () => setRenaming(null),
+          onDone: next => { setRenaming(null); bump(); toast.push({ title: fill(t('common.renamed'), { id: next }) }) },
+          toast
+        }) : null)
     }
 
-    const QUOTE_LIST_FIELDS = [
-      ['activities', 'Activities'],
-      ['providerResponsibilities', 'FrommConnect responsibilities'],
-      ['customerResponsibilities', 'Customer responsibilities'],
-      ['assumptions', 'Assumptions']
-    ]
+    function QuoteEditor({ id, state, toast, back, bump }) {
+      const { record, error, status, apply, reload } = useRecord('quotes', id, toast, bump)
+      const [busy, setBusy] = useState('')
+      const [warnings, setWarnings] = useState([])
 
-    function QuoteEditor({ record, t, onSaved, onDelete }) {
-      const [draft, setDraft] = useState(record)
-      const [status, setStatus] = useState('saved')
-      const [busy, setBusy] = useState(null)
-      const [result, setResult] = useState(null)
-      const lastSaved = useRef(record.updatedAt)
+      if (error) return h('div', null, h(Banner, { title: t('common.error') }, error.message))
+      if (!record) return h('p', { className: 'fc-status' }, t('common.loading'))
+
+      const fields = record.fields ?? {}
+      const setField = (key, value) => apply(current => ({ ...current, fields: { ...(current.fields ?? {}), [key]: value } }))
+      const setTop = (key, value) => apply(current => ({ ...current, [key]: value }))
+
+      const render = async () => {
+        setBusy('render')
+        try {
+          await reload()
+          const payload = await api(ROUTES.quoteRender, { method: 'POST', body: { id: record.id } })
+          setWarnings(payload.warnings ?? [])
+          await reload()
+          toast.push({ title: t('quotes.rendered'), description: (payload.files ?? []).map(file => baseName(file.path)).join(', ') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('toast.reportFailed'), description: caught.message })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const pricing = record.lines ?? []
+      const setLines = next => apply(current => ({ ...current, lines: next }))
+      const total = pricing.reduce((sum, line) => sum + (Number(line.qty) || 0) * (Number(line.unitPrice) || 0), 0)
+
+      return h('div', null,
+        h('div', { className: 'fc-crumbs' },
+          h('button', { type: 'button', onClick: back }, t('nav.quotes')),
+          h('span', null, '/'),
+          h('span', { className: 'fc-mono' }, record.id)),
+        h('div', { className: 'fc-title' },
+          h('h2', null, record.id),
+          h(Chip, { state: record.status }),
+          h('span', { className: 'fc-spacer' }),
+          h(SaveState, { status }),
+          h(Button, { kind: 'primary', icon: 'file', disabled: busy === 'render', onClick: render },
+            busy === 'render' ? t('quotes.rendering') : t('quotes.render'))),
+
+        warnings.length ? h(Warnings, { items: warnings }) : null,
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.project'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.customer') }, h(TextInput, { value: record.customer, onChange: value => setTop('customer', value) })),
+            h(Field, { label: t('quotes.status') },
+              h(Select, {
+                value: record.status, onChange: value => setTop('status', value),
+                options: ['draft', 'sent', 'accepted', 'declined'].map(value => ({ value, label: value }))
+              })),
+            h(Field, { label: t('quotes.title2'), wide: true }, h(TextInput, { value: fields.title, onChange: value => setField('title', value) })),
+            h(Field, { label: t('quotes.projectName') }, h(TextInput, { value: fields.projectName, onChange: value => setField('projectName', value) })),
+            h(Field, { label: t('quotes.technology') }, h(TextInput, { value: fields.technology, onChange: value => setField('technology', value) })),
+            h(Field, { label: t('quotes.licensing') }, h(TextInput, { value: fields.licensing, onChange: value => setField('licensing', value) })),
+            h(Field, { label: t('quotes.scopeShort'), wide: true },
+              h(TextInput, { value: fields.scopeShort, onChange: value => setField('scopeShort', value) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.intake'))),
+          h('p', { className: 'fc-hint' }, t('quotes.intakeHint')),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.intakeFrom') }, h(TextInput, { value: record.intakeFrom, onChange: value => setTop('intakeFrom', value) })),
+            h(Field, { label: t('quotes.intakeOn') }, h(TextInput, { value: record.intakeReceivedOn, onChange: value => setTop('intakeReceivedOn', value), type: 'date' })),
+            h(Field, { label: t('quotes.intakeNotes'), wide: true },
+              h(TextArea, { rows: 4, value: record.intakeNotes, onChange: value => setTop('intakeNotes', value) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.scope'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.summaryField'), wide: true },
+              h(TextArea, { rows: 4, value: fields.summary, onChange: value => setField('summary', value) })),
+            h(Field, { label: t('quotes.scopeProse'), wide: true },
+              h(TextArea, { rows: 5, value: fields.scopeProse, onChange: value => setField('scopeProse', value) })),
+            h(Field, { label: t('quotes.activities'), hint: t('quotes.activitiesHint'), wide: true },
+              h(TextArea, { rows: 6, value: (fields.activities ?? []).join('\n'), onChange: value => setField('activities', toLines(value)) })),
+            h(Field, { label: t('quotes.provider'), hint: t('quotes.activitiesHint'), wide: true },
+              h(TextArea, { rows: 4, value: (fields.providerResponsibilities ?? []).join('\n'), onChange: value => setField('providerResponsibilities', toLines(value)) })),
+            h(Field, { label: t('quotes.customerResp'), hint: t('quotes.activitiesHint'), wide: true },
+              h(TextArea, { rows: 4, value: (fields.customerResponsibilities ?? []).join('\n'), onChange: value => setField('customerResponsibilities', toLines(value)) })),
+            h(Field, { label: t('quotes.assumptions'), hint: t('quotes.activitiesHint'), wide: true },
+              h(TextArea, { rows: 4, value: (fields.assumptions ?? []).join('\n'), onChange: value => setField('assumptions', toLines(value)) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.delivery'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.deliveryRemote') }, h(TextInput, { value: fields.deliveryRemote, onChange: value => setField('deliveryRemote', value) })),
+            h(Field, { label: t('quotes.deliveryOnSite') }, h(TextInput, { value: fields.deliveryOnSite, onChange: value => setField('deliveryOnSite', value) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.commercial'))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('quotes.paymentSchedule'), wide: true },
+              h(TextInput, { value: fields.paymentSchedule, onChange: value => setField('paymentSchedule', value) })),
+            h(Field, { label: t('quotes.terms'), wide: true },
+              h(TextInput, { value: fields.terms, onChange: value => setField('terms', value) })),
+            h(Field, { label: t('quotes.billingEntity') },
+              h(TextInput, { value: fields.billingEntity, onChange: value => setField('billingEntity', value) })),
+            h(Field, { label: t('quotes.notes'), wide: true },
+              h(TextArea, { rows: 3, value: fields.notes, onChange: value => setField('notes', value) })))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.pricing')), h('span', { className: 'fc-spacer' }), h('span', { className: 'fc-num fc-status' }, money(total * 100))),
+          h('p', { className: 'fc-hint' }, t('quotes.pricingHint')),
+          table(pricing, setLines),
+          h('div', { className: 'fc-actions' },
+            h(Button, { icon: 'plus', onClick: () => setLines([...pricing, { description: '', qty: 1, unit: 'ea', unitPrice: 0 }]) }, t('common.add')))),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('quotes.documents'))),
+          h(Documents, { record, toast, onChanged: reload })))
+    }
+
+    function table(lines, setLines) {
+      if (!lines.length) return h('p', { className: 'fc-hint' }, t('common.empty'))
+      const update = (index, patch) => setLines(lines.map((line, at) => (at === index ? { ...line, ...patch } : line)))
+      return h('table', { className: 'fc-table' },
+        h('thead', null, h('tr', null,
+          h('th', null, t('quotes.item')),
+          h('th', { style: { width: '64px' } }, t('quotes.qty')),
+          h('th', { style: { width: '70px' } }, t('quotes.unit')),
+          h('th', { style: { width: '96px' } }, t('quotes.unitPrice')),
+          h('th', { style: { width: '90px' } }, t('quotes.lineTotal')),
+          h('th', { style: { width: '30px' } }))),
+        h('tbody', null, lines.map((line, index) => h('tr', { key: index },
+          h('td', null, h(TextInput, { value: line.description, onChange: value => update(index, { description: value }) })),
+          h('td', null, h(TextInput, { value: line.qty, type: 'number', onChange: value => update(index, { qty: Number(value) }) })),
+          h('td', null, h(TextInput, { value: line.unit, onChange: value => update(index, { unit: value }) })),
+          h('td', null, h(TextInput, { value: line.unitPrice, type: 'number', onChange: value => update(index, { unitPrice: Number(value) }) })),
+          h('td', { className: 'fc-num' }, money((Number(line.qty) || 0) * (Number(line.unitPrice) || 0) * 100)),
+          h('td', null, h(IconButton, { name: 'trash', label: t('common.remove'), onClick: () => setLines(lines.filter((_, at) => at !== index)) }))))))
+    }
+
+    /* ------------------------------------------------------------ customers */
+
+    function CustomersView({ state, toast, revision, bump }) {
+      const [query, setQuery] = useState('')
+      const [selected, setSelected] = useState(null)
+      const [draft, setDraft] = useState(null)
+      const list = useLoader(() => api(`${ROUTES.customers}${query ? `?search=${encodeURIComponent(query)}` : ''}`), [query, revision])
+      const customers = list.value?.customers ?? []
 
       useEffect(() => {
-        setDraft(current => (current.id === record.id && current.updatedAt === record.updatedAt ? current : record))
-        lastSaved.current = record.updatedAt
-      }, [record])
+        if (selected && customers.length && !customers.some(entry => entry.id === selected)) setSelected(null)
+      }, [customers, selected])
 
-      function patchFields(changes) {
-        setDraft(current => ({ ...current, fields: { ...(current.fields ?? {}), ...changes } }))
+      const current = customers.find(entry => entry.id === selected) ?? null
+
+      const create = async () => {
+        try {
+          const payload = await api(ROUTES.customers, { method: 'POST', body: { customer: { name: 'New customer' } } })
+          bump()
+          setSelected(payload.customer.id)
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
       }
 
-      async function persist(payload) {
-        const response = await api(ROUTES.record, { method: 'POST', body: { kind: 'quote', record: payload, expectedUpdatedAt: lastSaved.current } })
-        lastSaved.current = response.record.updatedAt
-        setDraft(response.record)
-        setStatus('saved')
-        onSaved?.(response.record)
-        return response.record
+      const save = async (id, patch) => {
+        try {
+          await api(ROUTES.customers, { method: 'POST', body: { action: 'update', id, customer: patch } })
+          bump()
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
       }
-
-      async function withBusy(key, run) {
-        setBusy(key); setResult(null); setStatus('saving')
-        try { return await run() } catch (error) { setResult({ error: error.message }); setStatus('error'); return null } finally { setBusy(null) }
-      }
-
-      async function generate() {
-        await withBusy('draft', async () => {
-          const saved = await persist(draft)
-          const response = await api(ROUTES.quoteGenerate, { method: 'POST', body: { id: saved.id, customer: saved.customer, site: saved.site, projectSummary: saved.projectSummary } })
-          setDraft(response.record)
-          lastSaved.current = response.record.updatedAt
-          onSaved?.(response.record)
-          setResult({ kind: 'draft', warnings: [] })
-        })
-      }
-
-      async function render() {
-        await withBusy('render', async () => {
-          const saved = await persist(draft)
-          const response = await api(ROUTES.quoteRender, { method: 'POST', body: { id: saved.id } })
-          setResult({ kind: 'render', out: response.out, files: response.files, warnings: response.warnings })
-          onSaved?.()
-        })
-      }
-
-      const fields = draft.fields ?? null
 
       return h('div', null,
-        h('div', { className: 'fc-card' },
-          h('h3', null, draft.id ?? 'New quote'),
+        h('h2', null, t('customers.title')),
+        h('p', { className: 'fc-lede' }, t('customers.hint')),
+        h('div', { className: 'fc-actions', style: { marginBottom: '12px' } },
+          h(SearchBox, { value: query, onChange: setQuery }),
+          h('span', { className: 'fc-spacer' }),
+          h(Button, { icon: 'plus', onClick: create }, t('customers.new'))),
+        h('div', { className: 'fc-split' },
+          h('div', null, customers.length ? h('div', { className: 'fc-card', style: { padding: '4px 6px' } },
+            h('div', { className: 'fc-rows' }, customers.map(customer => h('button', {
+              key: customer.id, type: 'button', className: 'fc-row',
+              'aria-selected': customer.id === selected,
+              onClick: () => setSelected(customer.id)
+            },
+              h('span', { className: 'fc-row-main' },
+                h('b', null, customer.name),
+                h('span', null, [customer.shortName, countOf(customer.callCount ?? 0, 'call')].filter(Boolean).join(' · ')))))))
+            : h(Empty, null, t('customers.empty'))),
+          current ? h(CustomerDetail, { customer: current, toast, save, bump }) : h(Empty, null, t('customers.select'))))
+    }
+
+    function CustomerDetail({ customer, toast, save, bump }) {
+      const [contacts, setContacts] = useState([])
+      const [draft, setDraft] = useState({ name: '', role: '', email: '', phone: '' })
+
+      const loadContacts = useCallback(async () => {
+        try {
+          const payload = await api(`${ROUTES.contacts}?customer=${encodeURIComponent(customer.id)}`)
+          setContacts(payload.contacts ?? [])
+        } catch {
+          setContacts([])
+        }
+      }, [customer.id])
+
+      useEffect(() => { loadContacts() }, [loadContacts])
+
+      const add = async () => {
+        if (!draft.name.trim()) return
+        try {
+          await api(ROUTES.contacts, { method: 'POST', body: { contact: { ...draft, customerId: customer.id } } })
+          setDraft({ name: '', role: '', email: '', phone: '' })
+          await loadContacts()
+          bump()
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      const remove = async id => {
+        try {
+          await api(ROUTES.contacts, { method: 'POST', body: { action: 'delete', id } })
+          await loadContacts()
+          bump()
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      const set = (key, value) => save(customer.id, { ...customer, [key]: value })
+
+      return h('div', null,
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, customer.name)),
           h('div', { className: 'fc-fields' },
-            Field({ label: t('quotes.customer'), value: draft.customer, onChange: value => setDraft({ ...draft, customer: value }) }),
-            Field({ label: t('quotes.site'), value: draft.site, onChange: value => setDraft({ ...draft, site: value }) })),
-          h('div', { style: { marginTop: 12 } },
-            Field({ label: t('quotes.summary'), value: draft.projectSummary, onChange: value => setDraft({ ...draft, projectSummary: value }), kind: 'textarea', wide: true, hint: t('quotes.summaryHint') })),
+            h(Field, { label: t('customers.name') }, h(TextInput, { value: customer.name, onChange: value => set('name', value) })),
+            h(Field, { label: t('customers.shortName') }, h(TextInput, { value: customer.shortName, onChange: value => set('shortName', value) })),
+            h(Field, { label: t('customers.site') }, h(TextInput, { value: customer.site, onChange: value => set('site', value) })),
+            h(Field, { label: t('customers.address'), wide: true }, h(TextInput, { value: customer.address, onChange: value => set('address', value) })),
+            h(Field, { label: t('customers.notes'), wide: true }, h(TextArea, { rows: 3, value: customer.notes, onChange: value => set('notes', value) }))),
           h('div', { className: 'fc-actions' },
-            h('span', { className: 'fc-status' }, status === 'saving' ? t('common.saving') : status === 'error' ? 'Not saved' : t('common.saved')),
-            h('button', { className: 'fc-btn', onClick: () => persist(draft) }, t('common.save')),
-            h('button', { className: 'fc-btn primary', disabled: busy !== null || !draft.customer || !draft.projectSummary, onClick: generate }, busy === 'draft' ? t('quotes.drafting') : t('quotes.draft')),
-            draft.id ? h('button', { className: 'fc-btn', onClick: () => onDelete(draft.id) }, t('common.delete')) : null)),
-
-        fields
-          ? h('div', { className: 'fc-card' },
-            h('h3', null, t('quotes.fields')),
-            h('div', { className: 'fc-fields' },
-              Field({ label: 'Title', value: fields.title, onChange: value => patchFields({ title: value }), wide: true }),
-              Field({ label: 'Project', value: fields.projectName, onChange: value => patchFields({ projectName: value }) }),
-              Field({ label: 'Technology', value: fields.technology, onChange: value => patchFields({ technology: value }) }),
-              Field({ label: 'Licensing', value: fields.licensing, onChange: value => patchFields({ licensing: value }) }),
-              Field({ label: 'Scope (one line)', value: fields.scopeShort, onChange: value => patchFields({ scopeShort: value }) })),
-            h('div', { style: { marginTop: 12, display: 'grid', gap: 10 } },
-              Field({ label: 'Solution summary', value: fields.summary, onChange: value => patchFields({ summary: value }), kind: 'textarea', wide: true }),
-              Field({ label: 'Scope of work prose', value: fields.scopeProse, onChange: value => patchFields({ scopeProse: value }), kind: 'textarea', wide: true })),
-            QUOTE_LIST_FIELDS.map(([key, label]) =>
-              h('div', { key, style: { marginTop: 12 } },
-                Field({ label, value: (fields[key] ?? []).join('\n'), onChange: value => patchFields({ [key]: value.split('\n').map(item => item.trim()).filter(Boolean) }), kind: 'textarea', wide: true, hint: t('quotes.listHint') }))),
-            h('div', { className: 'fc-actions' },
-              h('button', { className: 'fc-btn primary', disabled: busy !== null || !draft.id, onClick: render }, busy === 'render' ? 'Creating…' : t('quotes.render'))),
-            h('p', { className: 'fc-status', style: { marginTop: 8 } }, t('quotes.renderHint')))
-          : null,
-
-        result?.kind === 'render' ? h('div', { className: 'fc-card' },
-          h('h3', null, 'Generated'),
-          h(OutputLinks, { files: result.files }),
-          result.out ? h('p', { className: 'fc-mono', style: { marginTop: 6 } }, result.out) : null,
-          h(Warnings, { items: result.warnings })) : null,
-
-        result?.error ? h('div', { className: 'fc-warnings' }, result.error) : null)
+            h('span', { className: 'fc-status' }, `${customer.callCount ?? 0} ${t('customers.calls').toLowerCase()} · ${customer.quoteCount ?? 0} ${t('customers.quotes').toLowerCase()}`))),
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('customers.contacts'))),
+          contacts.length ? h('table', { className: 'fc-table' },
+            h('thead', null, h('tr', null,
+              h('th', null, t('customers.contactName')),
+              h('th', null, t('customers.contactRole')),
+              h('th', null, t('customers.contactEmail')),
+              h('th', null, t('customers.contactPhone')),
+              h('th', null, ''))),
+            h('tbody', null, contacts.map(contact => h('tr', { key: contact.id },
+              h('td', null, contact.name),
+              h('td', null, contact.role),
+              h('td', null, contact.email),
+              h('td', null, contact.phone),
+              h('td', null, h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => remove(contact.id) }))))))
+            : h('p', { className: 'fc-hint' }, t('common.empty')),
+          h('div', { className: 'fc-fields', style: { marginTop: '8px' } },
+            h(Field, { label: t('customers.contactName') }, h(TextInput, { value: draft.name, onChange: value => setDraft(current => ({ ...current, name: value })) })),
+            h(Field, { label: t('customers.contactRole') }, h(TextInput, { value: draft.role, onChange: value => setDraft(current => ({ ...current, role: value })) })),
+            h(Field, { label: t('customers.contactEmail') }, h(TextInput, { value: draft.email, onChange: value => setDraft(current => ({ ...current, email: value })) })),
+            h(Field, { label: t('customers.contactPhone') }, h(TextInput, { value: draft.phone, onChange: value => setDraft(current => ({ ...current, phone: value })) }))),
+          h('div', { className: 'fc-actions' },
+            h(Button, { icon: 'plus', disabled: !draft.name.trim(), onClick: add }, t('customers.addContact')))))
     }
 
-    function QuotesTab({ settings, t }) {
-      const [records, setRecords] = useState([])
-      const [selected, setSelected] = useState(null)
-      const [loading, setLoading] = useState(true)
-      const [error, setError] = useState('')
+    /* ---------------------------------------------------------------- lists */
 
-      const load = useCallback(async () => {
-        setLoading(true)
+    function ListsView({ state, toast, revision, bump }) {
+      const lookups = state?.lookups ?? {}
+      const [adding, setAdding] = useState({})
+      const [editing, setEditing] = useState(null)
+
+      const post = async payload => {
         try {
-          const response = await api(`${ROUTES.records}?kind=quote`)
-          setRecords(response.records ?? [])
-          setError('')
+          await api(ROUTES.lookups, { method: 'POST', body: payload })
+          bump()
         } catch (caught) {
-          setError(caught.message)
-        } finally {
-          setLoading(false)
-        }
-      }, [])
-
-      useEffect(() => { load() }, [load])
-
-      async function create() {
-        try {
-          const response = await api(ROUTES.record, { method: 'POST', body: { kind: 'quote', record: emptyQuote(settings) } })
-          setRecords(current => [response.record, ...current])
-          setSelected(response.record)
-        } catch (caught) {
-          setError(caught.message)
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         }
       }
 
-      async function remove(id) {
-        try {
-          await api(ROUTES.delete, { method: 'POST', body: { kind: 'quote', id } })
-          setSelected(null)
-          load()
-        } catch (caught) {
-          setError(caught.message)
-        }
-      }
+      const domains = [
+        ['service_type', t('lists.serviceType')],
+        ['quote_type', t('lists.quoteType')],
+        ['time_category', t('lists.timeCategory')]
+      ]
 
       return h('div', null,
-        error ? h('div', { className: 'fc-warnings', style: { marginBottom: 12 } }, error) : null,
-        h('div', { className: 'fc-grid' },
-          h('div', null,
-            h('div', { className: 'fc-actions', style: { marginTop: 0, marginBottom: 10 } },
-              h('button', { className: 'fc-btn primary', onClick: create }, t('quotes.new'))),
-            loading ? h('div', { className: 'fc-empty' }, t('loading')) : null,
-            !loading && !records.length ? h('div', { className: 'fc-empty' }, t('common.none')) : null,
-            h('div', { className: 'fc-list' }, records.map(record =>
-              h('button', { key: record.id, className: 'fc-item', 'aria-selected': selected?.id === record.id, onClick: () => setSelected(record) },
-                h('strong', null, record.id),
-                h('span', null, record.customer || '—'))))),
-          selected
-            ? h(QuoteEditor, { key: selected.id, record: selected, t, onSaved: updated => { if (updated) setRecords(current => current.map(item => item.id === updated.id ? updated : item)); else load() }, onDelete: remove })
-            : h('div', { className: 'fc-empty' }, 'Pick a quote, or start a new one.')))
+        h('h2', null, t('lists.title')),
+        h('p', { className: 'fc-lede' }, t('lists.hint')),
+        domains.map(([domain, label]) => h('div', { key: domain, className: 'fc-section' },
+          h('header', null, h('h3', null, label), h('span', { className: 'fc-spacer' }),
+            h('span', { className: 'fc-status' }, String((lookups[domain] ?? []).length))),
+          h('div', { className: 'fc-chiprow' }, (lookups[domain] ?? []).map(entry =>
+            editing?.domain === domain && editing?.value === entry.value
+              ? h('span', { key: entry.value, className: 'fc-chipstatic' },
+                h(TextInput, {
+                  value: editing.to,
+                  autoFocus: true,
+                  onChange: value => setEditing(current => ({ ...current, to: value.toUpperCase() })),
+                  onKeyDown: async event => {
+                    if (event.key === 'Enter') {
+                      await post({ action: 'rename', domain, value: entry.value, to: editing.to })
+                      setEditing(null)
+                    }
+                    if (event.key === 'Escape') setEditing(null)
+                  }
+                }),
+                h('button', {
+                  type: 'button', title: t('common.save'),
+                  onClick: async () => { await post({ action: 'rename', domain, value: entry.value, to: editing.to }); setEditing(null) }
+                }, h(Icon, { name: 'check', size: 12 })),
+                h('button', { type: 'button', title: t('common.cancel'), onClick: () => setEditing(null) }, h(Icon, { name: 'x', size: 12 })))
+              : h('span', { key: entry.value, className: 'fc-chipstatic' },
+                entry.label,
+                entry.meta?.billable === false ? h('span', { className: 'fc-status' }, `· ${t('calls.nonBillable')}`) : null,
+                h('button', {
+                  type: 'button',
+                  className: 'fc-icon',
+                  style: { width: '16px', height: '16px' },
+                  title: t('common.rename'),
+                  onClick: () => setEditing({ domain, value: entry.value, to: entry.value })
+                }, h(Icon, { name: 'pencil', size: 11 })),
+                h('button', {
+                  type: 'button', className: 'fc-icon', style: { width: '16px', height: '16px' },
+                  title: t('common.delete'),
+                  onClick: () => post({ action: 'delete', domain, value: entry.value })
+                }, h(Icon, { name: 'x', size: 11 }))))),
+          h('div', { className: 'fc-actions' },
+            h(TextInput, {
+              value: adding[domain] ?? '',
+              placeholder: t('lists.add'),
+              onChange: value => setAdding(current => ({ ...current, [domain]: value }))
+            }),
+            h(Button, {
+              icon: 'plus',
+              disabled: !(adding[domain] ?? '').trim(),
+              onClick: async () => {
+                await post({ domain, value: (adding[domain] ?? '').trim() })
+                setAdding(current => ({ ...current, [domain]: '' }))
+              }
+            }, t('common.add')),
+            domain === 'time_category'
+              ? h(Button, { kind: 'ghost', onClick: () => post({ domain, value: 'New category', meta: { billable: false } }) }, t('common.add'))
+              : null)),
+        h('p', { className: 'fc-hint' }, t('lists.seeded'))))
     }
 
-    /* ----------------------------------------------------------- setup */
+    /* ---------------------------------------------------------------- setup */
 
-    function SetupTab({ t }) {
-      const [report, setReport] = useState(null)
-      const [loading, setLoading] = useState(true)
-      const [error, setError] = useState('')
-      const [busy, setBusy] = useState(null)
-      const [settings, setSettings] = useState(null)
+    function SetupView({ state, toast, revision, bump }) {
+      const diagnostics = useLoader(() => api(ROUTES.diagnostics), [revision])
       const [form, setForm] = useState(null)
-      const [note, setNote] = useState('')
+      const [busy, setBusy] = useState('')
 
-      const load = useCallback(async () => {
-        setLoading(true)
+      useEffect(() => {
+        if (state?.settings && !form) setForm({ ...state.settings })
+      }, [state, form])
+
+      const saveSettings = async () => {
+        setBusy('save')
         try {
-          const response = await api(ROUTES.diagnostics)
-          setReport(response)
-          setSettings(response.settings)
-          setForm({ ...response.settings })
-          setError('')
+          // The settings route takes the object itself, not a wrapper.
+          const payload = await api(ROUTES.settings, { method: 'POST', body: form })
+          bump()
+          toast.push({ title: t('setup.saved') })
+          if (payload?.settings) setForm({ ...payload.settings })
         } catch (caught) {
-          setError(caught.message)
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         } finally {
-          setLoading(false)
-        }
-      }, [])
-
-      useEffect(() => { load() }, [load])
-
-      async function runAction(action) {
-        setBusy(action); setError(''); setNote('')
-        try {
-          const response = await api(ROUTES.action, { method: 'POST', body: { action } })
-          if (action === 'test-model') setNote(response.reply ? `Model answered: ${response.reply}` : 'Model responded.')
-          else if (response.message) setNote(response.message)
-          await load()
-        } catch (caught) {
-          setError(caught.message)
-        } finally {
-          setBusy(null)
+          setBusy('')
         }
       }
 
-      async function saveSettings() {
-        setBusy('settings'); setError(''); setNote('')
+      const act = async body => {
+        setBusy(body.action)
         try {
-          const response = await api(ROUTES.settings, { method: 'POST', body: form })
-          setSettings(response.settings)
-          setForm({ ...response.settings })
-          setNote('Settings saved.')
+          const payload = await api(ROUTES.action, { method: 'POST', body })
+          toast.push({ title: payload.message ?? t('common.saved'), description: payload.detail ?? '' })
+          bump()
         } catch (caught) {
-          setError(caught.message)
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         } finally {
-          setBusy(null)
+          setBusy('')
         }
       }
 
-      if (loading) return h('div', { className: 'fc-empty' }, t('loading'))
-
-      const rows = report?.rows ?? []
-      const summary = report?.summary ?? {}
-      const fields = report?.settingsFields ?? settings?.settingsFields ?? []
+      const rows = diagnostics.value?.rows ?? []
+      const fields = state?.settingsFields ?? []
+      const ACTION_LABELS = {
+        'pip-install': t('setup.install'),
+        'pip-upgrade': t('setup.upgrade'),
+        're-detect': t('setup.redetect'),
+        'restore-templates': t('setup.restore'),
+        'test-model': 'Test model'
+      }
 
       return h('div', null,
-        error ? h('div', { className: 'fc-warnings', style: { marginBottom: 12 } }, error) : null,
-        note ? h('div', { className: 'fc-warnings', style: { marginBottom: 12 } }, note) : null,
-
-        h('div', { className: 'fc-card' },
-          h('h3', null, `${t('setup.dependencies')} — ${t('setup.summary', { ready: summary.ready ?? 0, total: summary.total ?? 0 })}`),
-          h('p', { className: 'hint' }, t('setup.dependenciesHint')),
-          h('table', { className: 'fc-table' },
-            h('thead', null, h('tr', null, h('th', null, 'Dependency'), h('th', null, 'Status'), h('th', null, 'Detail'), h('th', null, ''))),
-            h('tbody', null, rows.map(row =>
-              h('tr', { key: row.id },
-                h('td', null, row.label, row.required ? null : h('span', { className: 'fc-status' }, ' (optional)')),
-                h('td', null, h(Badge, { state: row.state })),
-                h('td', { className: 'fc-mono' }, row.detail),
+        h('h2', null, t('setup.title')),
+        h('p', { className: 'fc-lede' }, t('setup.hint')),
+        diagnostics.value?.features?.llm === false
+          ? h(Banner, { title: 'No model', children: 'Polish and quote drafting need a chat model. Set provider and model below.' }) : null,
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('setup.dependencies')), h('span', { className: 'fc-spacer' }),
+            h(Button, { kind: 'ghost', icon: 'refresh', onClick: () => { diagnostics.setValue(null); bump() } }, t('setup.diagnostics'))),
+          diagnostics.loading ? h('p', { className: 'fc-status' }, t('setup.checking'))
+            : rows.length ? h('table', { className: 'fc-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, ''),
+                h('th', null, ''),
+                h('th', null, ''),
+                h('th', null, ''))),
+              h('tbody', null, rows.map(row => h('tr', { key: row.id },
+                h('td', null, h('b', null, row.label)),
+                h('td', null, h(Chip, { state: row.state })),
+                h('td', { className: 'fc-status' }, row.detail ?? ''),
                 h('td', null, row.action
-                  ? h('button', { className: 'fc-btn', disabled: busy !== null, onClick: () => runAction(row.action) },
-                    busy === row.action ? '…' : (row.action === 'pip-install' || row.action === 'pip-upgrade' ? `Install python-docx` : row.action === 'restore-templates' ? t('setup.restore') : row.action === 'test-model' ? t('setup.testModel') : t('setup.redetect')))
-                  : null)))),
-          h('div', { className: 'fc-actions' },
-            h('button', { className: 'fc-btn', disabled: busy !== null, onClick: () => runAction('re-detect') }, t('setup.redetect')),
-            h('button', { className: 'fc-btn', disabled: busy !== null, onClick: () => runAction('test-model') }, busy === 'test-model' ? t('setup.testing') : t('setup.testModel')))),
+                  ? h(Button, {
+                    kind: 'ghost',
+                    disabled: busy === row.action,
+                    onClick: () => act({ action: row.action })
+                  }, ACTION_LABELS[row.action] ?? row.action)
+                  : null)))))
+              : h('p', { className: 'fc-hint' }, t('common.empty'))),
 
-        h('div', { className: 'fc-card' },
-          h('h3', null, t('setup.settings')),
-          h('div', { className: 'fc-fields' }, (Array.isArray(fields) ? fields : []).map(field =>
-            h('div', { key: field.key, className: `fc-field${field.kind === 'path' ? ' wide' : ''}` },
-              h('span', null, field.label),
-              h('input', {
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('setup.settings'))),
+          form ? h('div', { className: 'fc-fields' }, fields.map(field =>
+            h(Field, { key: field.key, label: field.label, hint: field.hint, wide: field.kind === 'path' },
+              h(TextInput, {
+                value: form[field.key] ?? '',
                 type: field.kind === 'number' ? 'number' : 'text',
-                value: form?.[field.key] ?? '',
-                min: field.min, max: field.max,
-                onChange: event => setForm(current => ({ ...current, [field.key]: event.target.value }))
-              }),
-              field.hint ? h('span', { className: 'fc-status' }, field.hint) : null))),
+                onChange: value => setForm(current => ({ ...current, [field.key]: field.kind === 'number' ? Number(value) : value }))
+              })))) : null,
           h('div', { className: 'fc-actions' },
-            h('button', { className: 'fc-btn primary', disabled: busy !== null, onClick: saveSettings }, busy === 'settings' ? t('common.saving') : t('setup.saveSettings')))),
+            h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save')))),
 
-        h('div', { className: 'fc-card' },
-          h('h3', null, t('setup.folders')),
-          h('table', { className: 'fc-table' },
-            h('tbody', null, [['Templates', settings?.templateDir], ['Data', settings?.dataDir], ['Output', settings?.outputDir]].map(([label, value]) =>
-              h('tr', { key: label }, h('td', null, label), h('td', { className: 'fc-mono' }, value ?? ''))))),
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('setup.paths'))),
+          h('dl', { className: 'fc-kv' },
+            h('dt', null, 'version'), h('dd', null, state?.plugin?.version ?? '—'),
+            h('dt', null, 'data'), h('dd', { className: 'fc-mono' }, state?.settings?.dataDir ?? '—'),
+            h('dt', null, 'output'), h('dd', { className: 'fc-mono' }, state?.settings?.outputDir ?? '—'),
+            h('dt', null, 'templates'), h('dd', { className: 'fc-mono' }, state?.settings?.templateDir ?? '—')),
           h('div', { className: 'fc-actions' },
-            h('button', { className: 'fc-btn', disabled: busy !== null, onClick: () => runAction('restore-templates') }, t('setup.restore'))))))
+            h(Button, { icon: 'folder', onClick: () => act({ action: 'open-folder', launch: true, folder: 'output' }) }, t('setup.openFolder')))))
     }
 
-    /* ------------------------------------------------------------- page */
+    /* ------------------------------------------------------------- the page */
+
+    const NAV = [
+      ['home', 'nav.home', 'home'],
+      ['calls', 'nav.calls', 'wrench'],
+      ['quotes', 'nav.quotes', 'file'],
+      ['customers', 'nav.customers', 'users'],
+      ['lists', 'nav.lists', 'list'],
+      ['setup', 'nav.setup', 'gear']
+    ]
 
     function HubPage() {
       const [state, setState] = useState(null)
-      const [error, setError] = useState('')
-      const [tab, setTab] = useState('calls')
-      const [dismissed, setDismissed] = useState(false)
+      const [failure, setFailure] = useState(null)
+      const [tab, setTab] = useState('home')
+      const [openId, setOpenId] = useState(null)
+      const [revision, setRevision] = useState(0)
+      const toasts = useToasts()
 
-      useEffect(() => {
-        let alive = true
-        api(ROUTES.state)
-          .then(response => { if (alive) { setState(response); setError('') } })
-          .catch(caught => { if (alive) setError(caught.message) })
-        return () => { alive = false }
+      const bump = useCallback(() => setRevision(value => value + 1), [])
+
+      const load = useCallback(async () => {
+        try {
+          const payload = await api(ROUTES.state)
+          setState(payload)
+          setFailure(null)
+        } catch (caught) {
+          setFailure(caught)
+        }
       }, [])
 
-      const t = useCallback((key, values) => {
-        let text = EN[key] ?? key
-        if (values) for (const [name, value] of Object.entries(values)) text = text.replace(`{${name}}`, String(value))
-        return text
+      useEffect(() => { load() }, [load, revision])
+
+      const open = useCallback((nextTab, id = null) => {
+        setTab(nextTab)
+        setOpenId(id)
       }, [])
 
-      const attention = useMemo(() => {
-        if (!state) return null
-        const missing = []
-        if (!state.features.llm) missing.push('model access')
-        if (!state.features.officeToPdf) missing.push('PDF conversion')
-        return missing
-      }, [state])
+      const counts = {
+        calls: state?.stats?.calls ?? 0,
+        quotes: state?.stats?.quotes ?? 0,
+        customers: state?.stats?.customers ?? 0
+      }
+
+      const body = () => {
+        if (failure) {
+          return h('div', null,
+            h(Banner, { title: t('error.title') }),
+            h('p', { className: 'fc-hint' }, t('error.hint')),
+            h('div', { className: 'fc-actions' }, h(Button, { kind: 'primary', onClick: load }, t('common.retry'))),
+            h('p', { className: 'fc-mono' }, failure.message))
+        }
+        if (!state) return h('p', { className: 'fc-status' }, t('common.loading'))
+        if (tab === 'calls') {
+          return openId
+            ? h(CallEditor, { id: openId, state, toast: toasts, back: () => open('calls'), open, bump })
+            : h(CallsView, { state, toast: toasts, open, bump, revision })
+        }
+        if (tab === 'quotes') {
+          return openId
+            ? h(QuoteEditor, { id: openId, state, toast: toasts, back: () => open('quotes'), bump })
+            : h(QuotesView, { state, toast: toasts, open, bump, revision })
+        }
+        if (tab === 'customers') return h(CustomersView, { state, toast: toasts, revision, bump })
+        if (tab === 'lists') return h(ListsView, { state, toast: toasts, revision, bump })
+        if (tab === 'setup') return h(SetupView, { state, toast: toasts, revision, bump })
+        return h(HomeView, { state, open, onOpenRecord: (kind, id) => open(kind === 'call' ? 'calls' : 'quotes', id) })
+      }
 
       return h('div', { className: 'fc-page' },
-        h('style', { dangerouslySetInnerHTML: { __html: CSS } }),
-        h('header', { className: 'fc-head' },
-          h(Mark, { size: 26 }),
+        h('style', null, CSS),
+        h('header', { className: 'fc-top' },
+          h(Mark, { size: 24 }),
           h('div', null,
-            h('h1', null, t('title')),
-            h('p', null, t('subtitle'), state ? ` · v${state.plugin.version}` : '')),
-          h('div', { className: 'fc-spacer' }),
-          state ? h('span', { className: 'fc-status' }, state.features.llm ? '' : '') : null),
-
-        attention?.length && !dismissed
-          ? h('div', { className: 'fc-banner' },
-            h('div', null,
-              h('b', null, t('banner.attention')),
-              h('p', null, `Missing: ${attention.join(', ')}. Some features will be unavailable. ${t('banner.manual')}`)),
-            h('div', { className: 'fc-spacer' }),
-            h('button', { className: 'fc-btn', onClick: () => setTab('setup') }, t('tab.setup')),
-            h('button', { className: 'fc-btn', onClick: () => setDismissed(true) }, t('banner.dismiss')))
-          : null,
-
-        h('nav', { className: 'fc-tabs' },
-          [['calls', 'tab.calls'], ['quotes', 'tab.quotes'], ['setup', 'tab.setup']].map(([key, label]) =>
-            h('button', { key, className: 'fc-tab', 'aria-selected': tab === key, onClick: () => setTab(key) }, t(label)))),
-
-        h('div', { className: 'fc-body' },
-          error
-            ? h('div', null,
-              h('p', { className: 'fc-error' }, t('error')),
-              h('p', { className: 'fc-status' }, error),
-              h('button', { className: 'fc-btn', onClick: () => window.location.reload() }, t('retry')))
-            : !state
-              ? h('div', { className: 'fc-empty' }, t('loading'))
-              : tab === 'calls'
-                ? h(ServiceCallsTab, { settings: state, t })
-                : tab === 'quotes'
-                  ? h(QuotesTab, { settings: state, t })
-                  : h(SetupTab, { t })))
+            h('h1', null, 'FrommConnect'),
+            h('p', null, t('page.subtitle'))),
+          h('span', { className: 'fc-spacer' }),
+          h('div', { className: 'fc-actions tight' },
+            h(Button, { icon: 'wrench', onClick: () => open('calls') }, t('home.newCall')),
+            h(Button, { icon: 'plus', onClick: () => open('quotes') }, t('home.newQuote')))),
+        h('div', { className: 'fc-shell' },
+          h('nav', { className: 'fc-nav', 'aria-label': t('nav') }, NAV.map(([key, label, icon]) =>
+            h('button', {
+              key,
+              type: 'button',
+              'aria-current': tab === key ? 'page' : undefined,
+              onClick: () => open(key)
+            },
+              h(Icon, { name: icon, size: 15 }),
+              h('span', null, t(label)),
+              counts[key] !== undefined && counts[key] > 0 ? h('span', { className: 'fc-count' }, counts[key]) : null))),
+          h('main', { className: 'fc-main' }, h(Boundary, { key: `${tab}:${openId ?? ''}` }, body()))),
+        h(ToastHost, { toasts, close: toasts.close }))
     }
 
-    /* -------------------------------------------------------- register */
+    /* ----------------------------------------------------------- registration */
 
     return {
       inject: ['slots', 'locale'],
@@ -872,6 +1966,8 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, { en: EN }), 'frommconnect: dictionaries')
         const t = ctx.locale.bind(NS)
 
+        // The slot options need `name` — the sidebar matches the registration to
+        // the slot by it, and an entry without it is registered but never drawn.
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
           { name: 'sidebar.panellist', id: 'frommconnect', order: 12, locale: NS, label: () => t('nav') },
           Mark

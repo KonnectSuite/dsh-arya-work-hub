@@ -17,11 +17,14 @@ Field notes get written on a ladder and typed up twice — once into the report,
 
 | Area | Behaviour |
 | --- | --- |
-| Sidebar | One entry (`FrommConnect`), one full page, three tabs: Service calls · Quotes · Setup. |
+| Sidebar | One entry (`FrommConnect`), one page with six sections: Overview · Service calls · Quotes · Customers · Lists · Setup. |
+| Intake | On every call and every quote: who took it, the day, priority, follow-up date and the raw notes from the phone call — captured before the work, not after it. |
 | Time | Start/stop timer per call; categories and billable flags follow the ConnectOps SOP (travel, on-site labour, panel build, PLC/HMI programming, drawings billable; quoting and scope/discovery not). A running timer survives a page reload or an AryaCode restart. |
-| Notes | Free-form field notes, autosaved. **Polish notes** turns them into the five report sections (Issue summary, Initial troubleshooting steps, Findings and engineering assessment, Corrective action taken, Recommendations / next steps). |
-| Service report | Writes `<id>-service-report.docx` and the matching PDF into the output folder. Tracked time is internal — the template has no time or cost fields, and none are invented. |
-| Quote draft | AI drafts title, technology, licensing, scope, activities, both responsibility lists, assumptions and delivery prose; you edit; then it fills the template, cloning or removing bullet paragraphs to match what you wrote. **No prices, rates or dollar amounts.** |
+| Notes | Free-form field notes, autosaved and appended as a log. **Polish notes** turns them into the five report sections (Issue summary, Initial troubleshooting steps, Findings and engineering assessment, Corrective action taken, Recommendations / next steps). |
+| Service report | Writes `<id>-service-report.docx` and the matching PDF into the output folder, both listed on the record and openable in the page. Tracked time is internal — the template has no time or cost fields, and none are invented. |
+| Quote draft | AI drafts title, technology, licensing, scope, activities, both responsibility lists, assumptions and delivery prose; you edit; then it fills the template, cloning or removing bullet paragraphs to match what you wrote. **No prices, rates or dollar amounts** — the optional pricing table is internal and never printed. |
+| Customers | Every customer name typed on a record links to a register row with contacts, sites and the records that mention it. Rename a customer and the printed names on its records follow. |
+| Lists | Service types, quote types and time categories are editable rows, not constants. Renaming a category rewrites the records that use it; it is refused while time entries still point at it. |
 | Setup | A dependency table with installed / missing / broken / outdated status and install buttons where the plugin can actually do the thing. Settings form for technician name, billing entity, prefixes, terms, folders, and the model to use. |
 | Templates | Shipped in `templates/`, editable and replaceable by anyone with Word. The filler matches on labels and anchors, not on paragraph numbers. |
 
@@ -34,13 +37,13 @@ Field notes get written on a ladder and typed up twice — once into the report,
 
 ```
 github:KonnectSuite/dsh-arya-frommconnect-hub
-github:KonnectSuite/dsh-arya-frommconnect-hub#v1.0.0
+github:KonnectSuite/dsh-arya-frommconnect-hub#v1.1.0
 ```
 
 3. Make sure the package name is also listed in `dsh.profile.bundles` in that manifest — a dependency that is not in the bundle list is installed but never loaded. The plugin's id is `@aryacode/dsh-arya-frommconnect-hub`.
 4. Restart AryaCode. The `FrommConnect` entry appears in the left sidebar.
 
-A git install is a normal `pnpm` dependency of the profile: it needs `git` on the machine and access to GitHub. The Setup tab reports git as a row so you can tell a git problem from a plugin problem.
+A git install is a normal `pnpm` dependency of the profile: it needs `git` on the machine and access to GitHub. The Setup section reports git as a row so you can tell a git problem from a plugin problem.
 
 ### From a local checkout (development)
 
@@ -62,7 +65,7 @@ Then point a profile row at the folder containing `package.json`.
 | LibreOffice Kit | DOCX → PDF | Bundled inside AryaCode — nothing to install |
 | `git` | Only for installing from GitHub | Company install |
 
-The Setup tab lists all of these with what it found. If a row is red, the plugin can usually fix it from there.
+The Setup section lists all of these with what it found. If a row is red, the plugin can usually fix it from there.
 
 ## Using it
 
@@ -89,7 +92,7 @@ The Setup tab lists all of these with what it found. If a row is red, the plugin
 
 ### Setup
 
-The Setup tab is the first thing to look at on a new machine. It shows each dependency, what it found, and the exact command an install would run.
+The Setup section is the first thing to look at on a new machine. It shows each dependency, what it found, and the exact command an install would run.
 
 ![Setup dependencies](docs/assets/setup-dependencies.png)
 
@@ -102,12 +105,14 @@ Default root is `~/.dsh-frommconnect` (Windows: `C:\Users\<you>\.dsh-frommconnec
 ```
 settings.json      plugin settings
 templates/         the two .docx templates, copied here on first run
-data/calls/        one JSON per service call
-data/quotes/       one JSON per quote
+data/hub.sqlite    customers, contacts, lists, calls, time, notes, quotes, documents
+data/legacy-json/  v1.0.0 records, imported on first run and kept as a backup
 output/            every generated .docx, .pdf and time CSV
 ```
 
-Records are plain JSON, one file per record, so they survive the plugin and can be read by anything.
+Records live in one SQLite database (`node:sqlite`, WAL) so a record and its notes, time entries and documents commit together — the thing loose JSON files could not promise. The file opens with any SQLite client, and `data/legacy-json/` still holds the original JSON if you ever want to diff. Money in the pricing table is stored as integer cents; the database never holds a formatted price.
+
+Nothing in `output/` is ever deleted by the plugin: a report or quote stays where it was written, and the record only holds a pointer to it. On the first start after an upgrade, files already in `output/` are matched to records by their names, so a v1.0.0 report shows up under its call again.
 
 ## Documentation
 
@@ -141,11 +146,11 @@ No build step, no TypeScript, no bundler. `index.js` is the Host half, `client.j
 
 ## Distribution
 
-No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v1.0.0`) so an update is a decision, not a surprise.
+No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v1.1.0`) so an update is a decision, not a surprise.
 
 ## Versioning
 
-Semantic versioning. The public contract is: the plugin package name, the cordis row id (`frommconnect-hub`), the sidebar id (`frommconnect`), the settings keys, the template placeholder labels, and the JSON record shapes. Breaking any of those is a major.
+Semantic versioning. The public contract is: the plugin package name, the cordis row id (`frommconnect-hub`), the sidebar id (`frommconnect`), the settings keys, the template placeholder labels, and the record shapes served by the API. Breaking any of those is a major.
 
 ## Licence
 

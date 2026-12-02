@@ -166,15 +166,23 @@ test('the record list route returns the stored records for both kinds', async ()
   assert.ok(Array.isArray(calls.records), 'the list must always be an array')
 })
 
-test('a corrupt record file is reported as a problem, not a crash', async () => {
-  const { api, dataDir } = await makeApi()
-  await fs.mkdir(path.join(dataDir, 'calls'), { recursive: true })
-  await fs.writeFile(path.join(dataDir, 'calls', 'SC-2026-009.json'), '{ not json')
+test('a record with junk field types is coerced, not a crash', async () => {
+  const { api } = await makeApi()
+  // The JSON store skipped a hand-edited record it could not parse. SQLite cannot
+  // hold a half-written record, but a POST can still carry the wrong types, and a
+  // string where `notes` belongs used to reach `.join()` in the report builder.
+  const saved = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: { id: 'SC-2026-009', customer: 'Junk Ltd', notes: 'a single string', timeEntries: 'nope' }
+  })))
+  assert.equal(saved.record.id, 'SC-2026-009')
+  assert.deepEqual(saved.record.notes, ['a single string'])
+  assert.ok(Array.isArray(saved.record.timeEntries))
+
   const payload = await jsonOf(await api.invoke(ROUTES.records, get(`${ROUTES.records}?kind=call`)))
   assert.equal(payload.ok, true)
-  assert.deepEqual(payload.records, [])
-  assert.equal(payload.problems.length, 1)
-  assert.equal(payload.problems[0].id, 'SC-2026-009')
+  assert.deepEqual(payload.records.map(entry => entry.id), ['SC-2026-009'])
+  assert.equal(payload.records[0].notes[0], 'a single string')
 })
 
 test('state gives the browser the settings, the form fields and the real provider count', async () => {
@@ -206,7 +214,7 @@ test('settings survive a save and a reload', async () => {
 })
 
 test('a new record gets its id from the configured prefix and the year', async () => {
-  const { api, dataDir } = await makeApi()
+  const { api } = await makeApi()
   const first = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { customer: 'Acme' } })))
   assert.equal(first.record.id, 'SC-2026-001')
   assert.ok(first.record.createdAt && first.record.updatedAt)
@@ -217,8 +225,10 @@ test('a new record gets its id from the configured prefix and the year', async (
   const quote = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: { customer: 'Acme' } })))
   assert.equal(quote.record.id, 'FC-Q-2026-001')
 
-  const onDisk = await fs.readdir(path.join(dataDir, 'calls'))
-  assert.deepEqual(onDisk.sort(), ['SC-2026-001.json', 'SC-2026-002.json'])
+  // The numbers are read back from the database, which is what makes an id
+  // impossible to hand out twice.
+  const listed = await jsonOf(await api.invoke(ROUTES.records, get(`${ROUTES.records}?kind=call`)))
+  assert.deepEqual(listed.records.map(entry => entry.id).sort(), ['SC-2026-001', 'SC-2026-002'])
 })
 
 test('a save against a stale record is refused rather than silently overwriting', async () => {
@@ -481,7 +491,7 @@ test('the time export writes one CSV row per timer entry and honours the date wi
   assert.match(all.csv, /,yes,1.5,/)
 
   // The file on disk starts with a UTF-8 BOM so Excel reads the em dash in
-  // "Labor — on site" instead of showing "Labor â€” on site".
+  // "Labor — on site" instead of showing "Labor Ã¢â‚¬â€ on site".
   const written = await fs.readFile(all.out)
   assert.deepEqual([...written.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'CSV is written with a BOM')
   assert.match(written.toString('utf8').slice(1), /Labor — on site/)
@@ -541,7 +551,7 @@ test('diagnostics marks a deleted template missing and offers the restore action
 test('pip-install runs against the probed interpreter and re-probes afterwards', async () => {
   const installs = []
   const { api } = await makeApi({
-    runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install …', exitCode: 0, tail: '' } } }
+    runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install â€¦', exitCode: 0, tail: '' } } }
   })
   const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'pip-install' })))
   assert.equal(payload.ok, true)
@@ -589,10 +599,207 @@ test('test-model refuses an unknown provider and lists what is configured', asyn
   assert.match(payload.error, /qwencloud-token-plan/)
 })
 
-test('open-folder returns the configured path rather than launching Explorer', async () => {
+test('open-folder returns the configured path, and only launches when asked', async () => {
   const { api, outputDir } = await makeApi()
   const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'open-folder', folder: 'output' })))
   assert.equal(payload.path, outputDir)
+  assert.equal(payload.launched, false, 'a POST without launch must not open a window')
+})
+
+test('the lookup list is editable and a rename follows the records that used it', async () => {
+  const { api } = await makeApi()
+  const created = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({ serviceType: 'Panel building' })
+  })))
+  assert.equal(created.record.serviceType, 'Panel building')
+
+  const renamed = await jsonOf(await api.invoke(ROUTES.lookups, post(ROUTES.lookups, {
+    action: 'rename',
+    domain: 'service_type',
+    value: 'Panel building',
+    to: 'Panel building (shop)'
+  })))
+  assert.equal(renamed.value, 'Panel building (shop)')
+
+  const reloaded = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=${created.record.id}`)))
+  assert.equal(reloaded.record.serviceType, 'Panel building (shop)', 'existing records follow the rename')
+
+  const missing = await api.invoke(ROUTES.lookups, post(ROUTES.lookups, {
+    action: 'rename', domain: 'service_type', value: 'Not in the list', to: 'Whatever'
+  }))
+  assert.equal(missing.status, 400, 'renaming a value that is not on the list is refused')
+
+  // A list value is clamped like every other text field rather than rejected;
+  // 140 characters is the documented limit.
+  const tooLong = await jsonOf(await api.invoke(ROUTES.lookups, post(ROUTES.lookups, { domain: 'service_type', value: 'x'.repeat(200) })))
+  assert.equal(tooLong.value.length, 140)
+  assert.equal((await api.invoke(ROUTES.lookups, post(ROUTES.lookups, { domain: 'not_a_domain', value: 'x' }))).status, 400)
+})
+
+test('a customer is created on first use and links to the records that name it', async () => {
+  const { api } = await makeApi()
+  const saved = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({ customer: 'Riverbend Packaging Co.' })
+  })))
+  assert.ok(saved.record.customerId, 'the record is linked to a customer row')
+
+  const customers = await jsonOf(await api.invoke(ROUTES.customers, get(ROUTES.customers)))
+  assert.equal(customers.customers.length, 1)
+  assert.equal(customers.customers[0].name, 'Riverbend Packaging Co.')
+  assert.equal(customers.customers[0].callCount, 1)
+
+  const second = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({ id: 'SC-2026-010', customer: 'riverbend packaging co.' })
+  })))
+  assert.equal(second.record.customerId, saved.record.customerId, 'a name match ignores case')
+  const again = await jsonOf(await api.invoke(ROUTES.customers, get(ROUTES.customers)))
+  assert.equal(again.customers.length, 1)
+})
+
+test('an intake note is stored with the call it came from', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({
+      intakeFrom: 'Alex Sample (maintenance manager)',
+      intakeReceivedOn: '2026-03-03T14:30:00.000Z',
+      intakeNotes: 'Line 3 faulted twice this week; they want it looked at before Friday.'
+    })
+  }))
+  const payload = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.equal(payload.record.intakeFrom, 'Alex Sample (maintenance manager)')
+  assert.equal(payload.record.intakeReceivedOn, '2026-03-03T14:30:00.000Z')
+  assert.match(payload.record.intakeNotes, /Line 3 faulted twice/)
+})
+
+test('a quote keeps the request it was written from', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'quote',
+    record: quoteRecord({
+      intakeFrom: 'Alex Sample (maintenance manager)',
+      intakeReceivedOn: '2026-03-01',
+      intakeNotes: 'Screens failing one at a time; wants numbers before the budget review.'
+    })
+  }))
+  const payload = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=quote&id=FC-Q-2026-001`)))
+  assert.equal(payload.record.intakeFrom, 'Alex Sample (maintenance manager)')
+  assert.equal(payload.record.intakeReceivedOn, '2026-03-01')
+  assert.match(payload.record.intakeNotes, /before the budget review/)
+
+  // The intake belongs to the quote, not to the document: rendering it must
+  // not leak the raw request into the Word file.
+  const rendered = await jsonOf(await api.invoke(ROUTES.quoteRender, post(ROUTES.quoteRender, { id: 'FC-Q-2026-001' })))
+  assert.ok(rendered)
+  const filled = (await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=quote&id=FC-Q-2026-001`)))).record
+  assert.ok(!JSON.stringify(filled.fields ?? {}).includes('Alex Sample'), 'the request does not become scope text')
+})
+
+test('notes are appended and deleted without saving the whole record', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ notes: [] }) }))
+
+  const added = await jsonOf(await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: 'Checked 24 VDC at TB1.' })))
+  assert.deepEqual(added.record.notes, ['Checked 24 VDC at TB1.'])
+  assert.equal(added.record.noteEntries.length, 1)
+
+  const second = await jsonOf(await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: 'Replaced the fuse.' })))
+  assert.equal(second.record.notes.length, 2)
+
+  const removed = await jsonOf(await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', action: 'delete', noteId: second.record.noteEntries[0].id })))
+  assert.deepEqual(removed.record.notes, ['Replaced the fuse.'])
+
+  assert.equal((await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: '   ' }))).status, 400)
+})
+
+test('renaming a record keeps its notes, time and documents attached', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({ notes: ['one note'], timeEntries: [{ category: 'travel', startedAt: '2026-03-04T12:00:00.000Z', endedAt: '2026-03-04T13:00:00.000Z', startedAtMs: 1772625600000, endedAtMs: 1772629200000 }] })
+  }))
+  const renamed = await jsonOf(await api.invoke(ROUTES.rename, post(ROUTES.rename, { kind: 'call', id: 'SC-2026-008', to: 'sc-2026-042' })))
+  assert.equal(renamed.record.id, 'SC-2026-042', 'the id is normalised to upper case')
+  assert.deepEqual(renamed.record.notes, ['one note'])
+  assert.equal(renamed.record.timeEntries.length, 1)
+
+  const gone = await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`))
+  assert.equal(gone.status, 404)
+  assert.equal((await api.invoke(ROUTES.rename, post(ROUTES.rename, { kind: 'call', id: 'SC-2026-042', to: 'not an id' }))).status, 400)
+})
+
+test('deleting returns the whole record so the client can undo it', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, {
+    kind: 'call',
+    record: callRecord({ notes: ['keep me'], timeEntries: [{ category: 'travel', startedAt: '2026-03-04T12:00:00.000Z', endedAt: '2026-03-04T13:00:00.000Z', startedAtMs: 1772625600000, endedAtMs: 1772629200000 }] })
+  }))
+  const removed = await jsonOf(await api.invoke(ROUTES.delete, post(ROUTES.delete, { kind: 'call', id: 'SC-2026-008' })))
+  assert.equal(removed.ok, true)
+  assert.equal(removed.record.id, 'SC-2026-008')
+  assert.deepEqual(removed.record.notes, ['keep me'])
+  assert.equal(removed.record.timeEntries.length, 1)
+
+  const restored = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: removed.record })))
+  assert.equal(restored.record.id, 'SC-2026-008')
+  assert.deepEqual(restored.record.notes, ['keep me'])
+  assert.equal(restored.record.timeEntries.length, 1)
+  assert.equal((await api.invoke(ROUTES.delete, post(ROUTES.delete, { kind: 'call', id: 'SC-2026-008' }))).status, 200)
+  assert.equal((await api.invoke(ROUTES.delete, post(ROUTES.delete, { kind: 'call', id: 'SC-2026-008' }))).status, 404)
+})
+
+test('the document list only offers files that are still on disk', async () => {
+  const { api, outputDir } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  const pdf = path.join(outputDir, 'SC-2026-008-service-report.pdf')
+  await fs.writeFile(pdf, '%PDF-1.4 stub')
+  await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
+
+  const withFiles = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.ok(withFiles.record.files.length >= 1, 'the generated files are listed on the record')
+  assert.ok(withFiles.record.files.some(group => (group.files ?? []).some(file => file.kind === 'pdf')))
+
+  await fs.rm(pdf, { force: true })
+  const afterDelete = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.ok(!afterDelete.record.files.some(group => (group.files ?? []).some(file => file.path === pdf)), 'a file that is gone is not offered')
+
+  const pruned = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'prune-documents' })))
+  assert.ok(pruned.dropped.length >= 1)
+})
+
+test('a document can be forgotten without naming a file', async () => {
+  const { api, outputDir } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
+  await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.pdf'), '%PDF-1.4 stub')
+  await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.docx'), 'stub docx')
+  await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
+  const before = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  const base = before.record.files[0].base
+
+  // The page only knows the record and the base name: no path is sent, and the
+  // output-folder guard must not stand in the way of a database edit.
+  const forgotten = await api.invoke(ROUTES.document, post(ROUTES.document, { action: 'forget', number: 'SC-2026-008', base }))
+  assert.equal(forgotten.status, 200)
+  const after = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=call&id=SC-2026-008`)))
+  assert.ok(!after.record.files.some(group => group.base === base), 'the group is gone from the record')
+
+  const outside = await api.invoke(ROUTES.document, post(ROUTES.document, { path: 'C:\\Windows\\System32\\drivers\\etc\\hosts' }))
+  assert.equal(outside.status, 403)
+  assert.equal((await jsonOf(outside)).code, 'outside_output')
+})
+
+test('stats counts what the dashboard shows', async () => {
+  const { api } = await makeApi()
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ notes: ['a'], timeEntries: [] }) }))
+  await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
+  const payload = await jsonOf(await api.invoke(ROUTES.stats, get(ROUTES.stats)))
+  assert.equal(payload.stats.calls, 1)
+  assert.equal(payload.stats.quotes, 1)
+  assert.equal(typeof payload.stats.callsWeek, 'number')
+  assert.equal(typeof payload.stats.callsOpen, 'number')
 })
 
 test('an unknown action is rejected with the verbs it knows', async () => {
@@ -611,4 +818,39 @@ test('every route the client calls is registered with a method list', async () =
     assert.ok(entry.methods.every(method => ['GET', 'HEAD', 'POST'].includes(method)))
     assert.equal(typeof entry.fetch, 'function')
   }
+})
+
+test('files already in the output folder can be linked to their record', async () => {
+  const { api, outputDir } = await makeApi()
+  await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
+  // What a v1.0.0 record left behind: the files are on disk, the link is gone,
+  // because the old record kept the list in its JSON rather than a table.
+  await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.docx'), 'docx bytes')
+  await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.pdf'), 'pdf bytes')
+  await fs.writeFile(path.join(outputDir, 'SC-2026-404-service-report.pdf'), 'orphan for a record that does not exist')
+
+  const adopted = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'adopt-documents' })))
+  assert.equal(adopted.adopted, 2, 'the orphan for a missing record must be left alone')
+
+  const payload = await jsonOf(await api.invoke(ROUTES.record, get(`${ROUTES.record}?kind=calls&id=SC-2026-008`)))
+  const group = payload.record.files[0]
+  assert.equal(group.base, 'SC-2026-008-service-report')
+  assert.deepEqual(group.files.map(file => file.kind).sort(), ['docx', 'pdf'])
+  assert.equal(group.files.every(file => file.bytes > 0), true)
+
+  // Running it again must not duplicate the rows.
+  const again = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'adopt-documents' })))
+  assert.equal(again.adopted, 0)
+})
+
+test('a note keeps its text after the round trip through the append endpoint', async () => {
+  const { api } = await makeApi()
+  await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
+  const added = await jsonOf(await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: 'Third note, typed later.' })))
+  assert.equal(added.record.notes.length, 3)
+  const entries = added.record.noteEntries
+  assert.equal(entries.length, 3)
+  assert.equal(entries[2].text, 'Third note, typed later.')
+  // `text` is what the page renders; a body-only entry would show a blank line.
+  assert.ok(entries.every(entry => typeof entry.text === 'string' && entry.text.length > 0))
 })
