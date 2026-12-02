@@ -116,7 +116,8 @@ test('customer material stays out of git', () => {
   // docs/reference/ holds real reports and quotes. The repo ships blank templates only.
   const ignore = read('.gitignore')
   assert.match(ignore, /^docs\/reference\/?$/m)
-  assert.ok(has('docs/reference'), 'the folder exists on this machine for reference')
+  // The folder only exists on a machine that has reference material, so a clone
+  // that does not have it is the normal case, not a failure.
 })
 
 test('no real customer name appears in tracked source or docs', () => {
