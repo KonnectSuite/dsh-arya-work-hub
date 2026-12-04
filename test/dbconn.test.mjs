@@ -155,23 +155,26 @@ test('asking for the catalog without a server says so instead of returning nonse
 // ------------------------------------------------------------ client lookup
 
 test('the client tool is looked for beside the data folder, then wherever the operator pointed', () => {
+  // The bundled client is named for the platform, which is the rule
+  // lib/dbconn.js clientCandidates() applies when it builds its paths.
+  const exe = process.platform === 'win32' ? 'psql.exe' : 'psql'
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-client-'))
   try {
     const bundled = path.join(home, 'tools', 'psql', 'bin')
     fs.mkdirSync(bundled, { recursive: true })
-    fs.writeFileSync(path.join(bundled, 'psql.exe'), '')
+    fs.writeFileSync(path.join(bundled, exe), '')
     const withBundle = profileFromSettings(normalizeSettings({ dbMode: 'server', dbDriver: 'postgres', dbServer: '100.106.146.52', dbName: 'appdb', dataDir: path.join(home, 'data') }, { home }))
     assert.equal(clientLocation(withBundle).source, 'tools folder')
-    assert.ok(clientLocation(withBundle).command.endsWith(path.join('psql', 'bin', 'psql.exe')))
+    assert.ok(clientLocation(withBundle).command.endsWith(path.join('psql', 'bin', exe)))
     assert.equal(resolveClient(withBundle), clientLocation(withBundle).command)
 
     // An explicit folder wins over the bundled copy.
     const own = path.join(home, 'pg', 'bin')
     fs.mkdirSync(own, { recursive: true })
-    fs.writeFileSync(path.join(own, 'psql.exe'), '')
+    fs.writeFileSync(path.join(own, exe), '')
     const named = { ...withBundle, clientPath: path.join(home, 'pg') }
     assert.equal(clientLocation(named).source, 'configured')
-    assert.equal(resolveClient(named), path.join(own, 'psql.exe'))
+    assert.equal(resolveClient(named), path.join(own, exe))
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }
