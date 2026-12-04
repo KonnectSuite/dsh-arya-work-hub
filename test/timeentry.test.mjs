@@ -10,8 +10,12 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { entryMinutes, localStamp, manualEntry, splitStamp, totalMinutes } from '../lib/timeentry.js'
-import { openDb } from '../lib/db.js'
+import { openDb, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 import { createApi, ROUTES } from '../index.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 test('a date and two clock times become one entry', () => {
   const built = manualEntry({ date: '2026-03-04', start: '08:15', end: '11:45', category: 'travel' })
@@ -91,7 +95,7 @@ async function tempApi(t) {
   return { api, call }
 }
 
-test('a service call takes time logged by hand and totals it', async t => {
+test('a service call takes time logged by hand and totals it', dbSkip, async t => {
   const { call } = await tempApi(t)
   const created = await call(ROUTES.record, { kind: 'calls', record: { customer: 'Example Foods' } })
   const id = created.record.id
@@ -125,7 +129,7 @@ test('a service call takes time logged by hand and totals it', async t => {
   assert.equal(reloaded.record.timeEntries[0].category, 'travel')
 })
 
-test('the timer still produces the same row it always did', async t => {
+test('the timer still produces the same row it always did', dbSkip, async t => {
   const { call } = await tempApi(t)
   const created = await call(ROUTES.record, { kind: 'calls', record: { customer: 'Example Metals' } })
   const id = created.record.id
@@ -142,7 +146,7 @@ test('the timer still produces the same row it always did', async t => {
   assert.equal(typeof stopped.record.totalMinutes, 'number')
 })
 
-test('a manual entry in a category that is not on the list is refused', async t => {
+test('a manual entry in a category that is not on the list is refused', dbSkip, async t => {
   const { call } = await tempApi(t)
   const created = await call(ROUTES.record, { kind: 'calls', record: { customer: 'Example Castings' } })
   const answer = await call(ROUTES.timer, {
@@ -152,7 +156,7 @@ test('a manual entry in a category that is not on the list is refused', async t 
   assert.match(String(answer.error), /not on the time category list/)
 })
 
-test('a hand-entered hour is stored in the same table the timer writes', async t => {
+test('a hand-entered hour is stored in the same table the timer writes', dbSkip, async t => {
   const db = await tempStore(t)
   const built = manualEntry({ date: '2026-03-04', start: '06:30', end: '07:00', category: 'travel' })
   assert.equal(built.ok, true)

@@ -19,7 +19,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { ADD_NEW, filterPicks, optionsWithAdd, resolvePick } from '../lib/picklists.js'
-import { openDb } from '../lib/db.js'
+import { openDb, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 const CLIENT = path.join(import.meta.dirname, '..', 'client.js')
 
@@ -131,7 +135,7 @@ test('the popup scrolls, and leaves room outside the scroll for the create row',
   assert.ok(scrollAt > 0 && addAt > scrollAt, 'the create row is rendered after the scrolling list')
 })
 
-test('a contact picker is scoped to the customer that was chosen', async t => {
+test('a contact picker is scoped to the customer that was chosen', dbSkip, async t => {
   const db = await tempStore(t)
   const foods = db.createCustomer({ name: 'Example Foods' })
   const metals = db.createCustomer({ name: 'Example Metals' })

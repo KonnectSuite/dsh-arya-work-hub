@@ -3,12 +3,17 @@
 // every shape asserted here is a shape client.js reads.
 
 import test from 'node:test'
+import { sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 import { createApi, ROUTES } from '../index.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 const HOME = path.resolve(path.sep, 'fc-test-home')
 
@@ -133,14 +138,14 @@ async function jsonOf(response) {
   }
 }
 
-test('a route refuses the wrong verb instead of guessing intent', async () => {
+test('a route refuses the wrong verb instead of guessing intent', dbSkip, async () => {
   const { api } = await makeApi()
   const response = await api.invoke(ROUTES.state, post(ROUTES.state, {}))
   assert.equal(response.status, 405)
   assert.match((await jsonOf(response)).error, /GET/)
 })
 
-test('every route the client is told about has a handler behind it', async () => {
+test('every route the client is told about has a handler behind it', dbSkip, async () => {
   const { api } = await makeApi()
   const registered = Object.keys(api.handlers)
   for (const [name, pathname] of Object.entries(ROUTES)) {
@@ -150,7 +155,7 @@ test('every route the client is told about has a handler behind it', async () =>
   }
 })
 
-test('the record list route returns the stored records for both kinds', async () => {
+test('the record list route returns the stored records for both kinds', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
@@ -171,7 +176,7 @@ test('the record list route returns the stored records for both kinds', async ()
   assert.ok(Array.isArray(calls.records), 'the list must always be an array')
 })
 
-test('a record with junk field types is coerced, not a crash', async () => {
+test('a record with junk field types is coerced, not a crash', dbSkip, async () => {
   const { api } = await makeApi()
   // The JSON store skipped a hand-edited record it could not parse. SQLite cannot
   // hold a half-written record, but a POST can still carry the wrong types, and a
@@ -190,7 +195,7 @@ test('a record with junk field types is coerced, not a crash', async () => {
   assert.equal(payload.records[0].notes[0], 'a single string')
 })
 
-test('state gives the browser the settings, the form fields and the real provider count', async () => {
+test('state gives the browser the settings, the form fields and the real provider count', dbSkip, async () => {
   const { api } = await makeApi()
   const payload = await jsonOf(await api.invoke(ROUTES.state, get(ROUTES.state)))
   assert.equal(payload.ok, true)
@@ -206,7 +211,7 @@ test('state gives the browser the settings, the form fields and the real provide
   assert.ok(payload.templates.report.endsWith('Service Report Template.docx'))
 })
 
-test('settings survive a save and a reload', async () => {
+test('settings survive a save and a reload', dbSkip, async () => {
   const { api, readStored } = await makeApi()
   const saved = await jsonOf(await api.invoke(ROUTES.settings, post(ROUTES.settings, { billingEntity: 'FrommConnect LLC', quotePrefix: 'fcq' })))
   assert.equal(saved.settings.billingEntity, 'FrommConnect LLC')
@@ -218,7 +223,7 @@ test('settings survive a save and a reload', async () => {
   assert.deepEqual(readStored().billingEntity, 'FrommConnect LLC')
 })
 
-test('a new record gets its id from the configured prefix and the year', async () => {
+test('a new record gets its id from the configured prefix and the year', dbSkip, async () => {
   const { api } = await makeApi()
   const first = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { customer: 'Acme' } })))
   assert.equal(first.record.id, 'SC-2026-001')
@@ -236,7 +241,7 @@ test('a new record gets its id from the configured prefix and the year', async (
   assert.deepEqual(listed.records.map(entry => entry.id).sort(), ['SC-2026-001', 'SC-2026-002'])
 })
 
-test('a save against a stale record is refused rather than silently overwriting', async () => {
+test('a save against a stale record is refused rather than silently overwriting', dbSkip, async () => {
   const { api } = await makeApi()
   const created = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
 
@@ -257,13 +262,13 @@ test('a save against a stale record is refused rather than silently overwriting'
   assert.deepEqual(fresh.record.notes, ['edited here'])
 })
 
-test('an invalid record id is rejected before anything is written', async () => {
+test('an invalid record id is rejected before anything is written', dbSkip, async () => {
   const { api } = await makeApi()
   const response = await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: { id: '../../windows/system32' } }))
   assert.equal(response.status, 400)
 })
 
-test('the timer records elapsed time as an entry and totals the record', async () => {
+test('the timer records elapsed time as an entry and totals the record', dbSkip, async () => {
   let clock = 1_000_000
   const { api } = await makeApi({ now: () => clock })
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
@@ -289,7 +294,7 @@ test('the timer records elapsed time as an entry and totals the record', async (
   assert.equal(second.record.totalMinutes, 75)
 })
 
-test('stopping a timer that is not running says so instead of inventing an entry', async () => {
+test('stopping a timer that is not running says so instead of inventing an entry', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   const response = await api.invoke(ROUTES.timer, post(ROUTES.timer, { id: 'SC-2026-008', action: 'stop' }))
@@ -298,7 +303,7 @@ test('stopping a timer that is not running says so instead of inventing an entry
   assert.equal(record.record.timeEntries?.length ?? 0, 0)
 })
 
-test('polish turns raw notes into the five report sections', async () => {
+test('polish turns raw notes into the five report sections', dbSkip, async () => {
   const { api } = await makeApi({
     modelAnswer: {
       issueSummary: 'The line stopped with fault 214 on startup.',
@@ -317,7 +322,7 @@ test('polish turns raw notes into the five report sections', async () => {
   assert.equal(payload.attempts, 1)
 })
 
-test('polish rejects empty notes and refuses without a model', async () => {
+test('polish rejects empty notes and refuses without a model', dbSkip, async () => {
   const blank = await makeApi()
   assert.equal((await blank.api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: [] }))).status, 400)
 
@@ -327,7 +332,7 @@ test('polish rejects empty notes and refuses without a model', async () => {
   assert.equal((await jsonOf(response)).code, 'no_llm')
 })
 
-test('polish reports a missing model selection with actionable copy', async () => {
+test('polish reports a missing model selection with actionable copy', dbSkip, async () => {
   const { api } = await makeApi({ agentDefaultModel: null })
   const response = await api.invoke(ROUTES.polish, post(ROUTES.polish, { notes: ['something'] }))
   assert.equal(response.status, 409)
@@ -336,7 +341,7 @@ test('polish reports a missing model selection with actionable copy', async () =
   assert.match(payload.error, /Setup/)
 })
 
-test('a model that answers with prose around the JSON still produces sections', async () => {
+test('a model that answers with prose around the JSON still produces sections', dbSkip, async () => {
   const { api } = await makeApi({
     llm: {
       listProviders: async () => [{ id: 'qwencloud-token-plan' }],
@@ -350,7 +355,7 @@ test('a model that answers with prose around the JSON still produces sections', 
   assert.equal(payload.sections.issueSummary, 'Fault 214 on startup.')
 })
 
-test('the report writes the Word draft, then the PDF, and records both', async () => {
+test('the report writes the Word draft, then the PDF, and records both', dbSkip, async () => {
   const { api, outputDir, fillCalls, pdfCalls } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ polished: { issueSummary: 'Fault 214 on startup.' } }) }))
 
@@ -374,14 +379,14 @@ test('the report writes the Word draft, then the PDF, and records both', async (
   assert.equal(record.record.files[0].base, 'SC-2026-008-service-report')
 })
 
-test('a polished note that is empty falls back to the first raw sentence', async () => {
+test('a polished note that is empty falls back to the first raw sentence', dbSkip, async () => {
   const { api, fillCalls } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
   assert.match(fillCalls[0].payload.sections.issueSummary, /Arrived 08:00/)
 })
 
-test('a failed PDF conversion still returns the Word file with a warning', async () => {
+test('a failed PDF conversion still returns the Word file with a warning', dbSkip, async () => {
   const { api, fillCalls } = await makeApi({
     runtime: { toPdf: async () => { throw new Error('LibreOffice timed out') } }
   })
@@ -394,7 +399,7 @@ test('a failed PDF conversion still returns the Word file with a warning', async
   assert.equal(fillCalls.length, 1, 'the Word draft was still written')
 })
 
-test('a Host without a PDF converter says so in the response, not in an error', async () => {
+test('a Host without a PDF converter says so in the response, not in an error', dbSkip, async () => {
   const { api } = await makeApi({ officeToPdf: null })
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   const payload = await jsonOf(await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' })))
@@ -402,7 +407,7 @@ test('a Host without a PDF converter says so in the response, not in an error', 
   assert.ok(payload.files.some(file => file.kind === 'warning' && /Word draft was still written/.test(file.message)))
 })
 
-test('the report refuses without a working interpreter or template', async () => {
+test('the report refuses without a working interpreter or template', dbSkip, async () => {
   const noPython = await makeApi({ runtime: { probePython: async () => ({ interpreter: null, docx: null, candidates: [] }) } })
   await noPython.api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   const response = await noPython.api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' }))
@@ -417,7 +422,7 @@ test('the report refuses without a working interpreter or template', async () =>
   assert.equal((await jsonOf(second)).code, 'no_template')
 })
 
-test('drafting a quote fills the fields and keeps the commercial terms out of the model', async () => {
+test('drafting a quote fills the fields and keeps the commercial terms out of the model', dbSkip, async () => {
   const { api } = await makeApi({
     modelAnswer: {
       title: 'QUOTE FOR Line 3 Controls Upgrade',
@@ -451,14 +456,14 @@ test('drafting a quote fills the fields and keeps the commercial terms out of th
   assert.equal(payload.record.fields.assumptions.length, 1)
 })
 
-test('drafting a quote needs a customer and a summary', async () => {
+test('drafting a quote needs a customer and a summary', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
   assert.equal((await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: '', projectSummary: 'x' }))).status, 400)
   assert.equal((await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: 'Acme', projectSummary: '  ' }))).status, 400)
 })
 
-test('rendering a quote before drafting it asks for the text first', async () => {
+test('rendering a quote before drafting it asks for the text first', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
   const response = await api.invoke(ROUTES.quoteRender, post(ROUTES.quoteRender, { id: 'FC-Q-2026-001' }))
@@ -466,7 +471,7 @@ test('rendering a quote before drafting it asks for the text first', async () =>
   assert.match((await jsonOf(response)).error, /Draft with AI/)
 })
 
-test('rendering a quote writes docx and pdf into the output folder', async () => {
+test('rendering a quote writes docx and pdf into the output folder', dbSkip, async () => {
   const { api, outputDir, fillCalls } = await makeApi({ modelAnswer: { technology: 'FactoryTalk View SE' } })
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
   await api.invoke(ROUTES.quoteGenerate, post(ROUTES.quoteGenerate, { id: 'FC-Q-2026-001', customer: 'Example Automation', projectSummary: 'Upgrade' }))
@@ -480,7 +485,7 @@ test('rendering a quote writes docx and pdf into the output folder', async () =>
   assert.ok(await fs.stat(path.join(outputDir, 'FC-Q-2026-001-example-automation-quote.pdf')))
 })
 
-test('the time export writes one CSV row per timer entry and honours the date window', async () => {
+test('the time export writes one CSV row per timer entry and honours the date window', dbSkip, async () => {
   let clock = Date.UTC(2026, 2, 4, 12)
   const { api } = await makeApi({ now: () => clock })
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
@@ -507,7 +512,7 @@ test('the time export writes one CSV row per timer entry and honours the date wi
   assert.equal(empty.rows, 0)
 })
 
-test('the file route serves a generated document inline', async () => {
+test('the file route serves a generated document inline', dbSkip, async () => {
   const { api, outputDir } = await makeApi()
   await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.pdf'), '%PDF-1.4 stub')
   const response = await api.invoke(ROUTES.file, get(`${ROUTES.file}?name=SC-2026-008-service-report.pdf`))
@@ -516,7 +521,7 @@ test('the file route serves a generated document inline', async () => {
   assert.match(response.headers.get('content-disposition'), /inline/)
 })
 
-test('the file route cannot be walked out of the output folder', async () => {
+test('the file route cannot be walked out of the output folder', dbSkip, async () => {
   const { api, root } = await makeApi()
   // A secret that exists one level up must be unreachable by any spelling.
   await fs.writeFile(path.join(root, 'secrets.csv'), 'do not read')
@@ -532,7 +537,7 @@ test('the file route cannot be walked out of the output folder', async () => {
   assert.equal((await jsonOf(missing)).code, 'not_found')
 })
 
-test('diagnostics returns the dependency table the Setup tab renders', async () => {
+test('diagnostics returns the dependency table the Setup tab renders', dbSkip, async () => {
   const { api } = await makeApi()
   const payload = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
   assert.equal(payload.ok, true)
@@ -544,7 +549,7 @@ test('diagnostics returns the dependency table the Setup tab renders', async () 
   assert.ok(Array.isArray(payload.settingsFields))
 })
 
-test('diagnostics marks a deleted template missing and offers the restore action', async () => {
+test('diagnostics marks a deleted template missing and offers the restore action', dbSkip, async () => {
   const { api, reportTemplate } = await makeApi()
   await fs.rm(reportTemplate)
   const payload = await jsonOf(await api.invoke(ROUTES.diagnostics, get(ROUTES.diagnostics)))
@@ -553,7 +558,7 @@ test('diagnostics marks a deleted template missing and offers the restore action
   assert.equal(templates.action, 'restore-templates')
 })
 
-test('diagnostics offers the psql download on a workstation that has no client', async () => {
+test('diagnostics offers the psql download on a workstation that has no client', dbSkip, async () => {
   const { api, root } = await makeApi()
   await api.saveSettings({ dbMode: 'server', dbDriver: 'postgres', dbServer: 'db.example', dbName: 'appdb', dbUser: 'app' })
 
@@ -566,7 +571,7 @@ test('diagnostics offers the psql download on a workstation that has no client',
   assert.equal(payload.tools.folder, path.join(root, 'tools'), 'the row names the folder the install writes into')
 })
 
-test('the psql download is offered for PostgreSQL only, and refused for anything else', async () => {
+test('the psql download is offered for PostgreSQL only, and refused for anything else', dbSkip, async () => {
   const { api } = await makeApi()
   await api.saveSettings({ dbMode: 'server', dbDriver: 'sqlserver', dbServer: 'db.example', dbName: 'appdb', dbUser: 'app' })
 
@@ -583,7 +588,7 @@ test('the psql download is offered for PostgreSQL only, and refused for anything
   assert.match(payload.error, /psql, the PostgreSQL client/)
 })
 
-test('pip-install runs against the probed interpreter and re-probes afterwards', async () => {
+test('pip-install runs against the probed interpreter and re-probes afterwards', dbSkip, async () => {
   const installs = []
   const { api } = await makeApi({
     runtime: { installPythonDocx: async ({ interpreterPath }) => { installs.push(interpreterPath); return { ok: true, command: 'pip install …', exitCode: 0, tail: '' } } }
@@ -594,14 +599,14 @@ test('pip-install runs against the probed interpreter and re-probes afterwards',
   assert.equal(payload.diagnostics.docx.installed, true)
 })
 
-test('pip-install refuses when there is no interpreter to install into', async () => {
+test('pip-install refuses when there is no interpreter to install into', dbSkip, async () => {
   const { api } = await makeApi({ runtime: { probePython: async () => ({ interpreter: null, docx: null, candidates: [] }) } })
   const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'pip-install' }))
   assert.equal(response.status, 503)
   assert.equal((await jsonOf(response)).code, 'no_python')
 })
 
-test('restore-templates replaces a deleted template and never touches an edited one', async () => {
+test('restore-templates replaces a deleted template and never touches an edited one', dbSkip, async () => {
   const { api, templateDir } = await makeApi()
   const edited = path.join(templateDir, 'Project Quote Template.docx')
   const deleted = path.join(templateDir, 'Service Report Template.docx')
@@ -618,14 +623,14 @@ test('restore-templates replaces a deleted template and never touches an edited 
   assert.deepEqual(again.created.filter(name => name.endsWith('.docx')), [], 'a second run has nothing to do')
 })
 
-test('test-model names the provider and model it actually reached', async () => {
+test('test-model names the provider and model it actually reached', dbSkip, async () => {
   const { api } = await makeApi({ modelAnswer: {} })
   const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-model' })))
   assert.equal(payload.ok, true)
   assert.equal(payload.model, 'qwencloud-token-plan/deepseek-v4.1-flash-1017')
 })
 
-test('test-model refuses an unknown provider and lists what is configured', async () => {
+test('test-model refuses an unknown provider and lists what is configured', dbSkip, async () => {
   const { api } = await makeApi({ storedSettings: { provider: 'ghost-provider', model: 'ghost-model' } })
   const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-model' }))
   assert.equal(response.status, 409)
@@ -634,14 +639,14 @@ test('test-model refuses an unknown provider and lists what is configured', asyn
   assert.match(payload.error, /qwencloud-token-plan/)
 })
 
-test('open-folder returns the configured path, and only launches when asked', async () => {
+test('open-folder returns the configured path, and only launches when asked', dbSkip, async () => {
   const { api, outputDir } = await makeApi()
   const payload = await jsonOf(await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'open-folder', folder: 'output' })))
   assert.equal(payload.path, outputDir)
   assert.equal(payload.launched, false, 'a POST without launch must not open a window')
 })
 
-test('the lookup list is editable and a rename follows the records that used it', async () => {
+test('the lookup list is editable and a rename follows the records that used it', dbSkip, async () => {
   const { api } = await makeApi()
   const created = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'call',
@@ -672,7 +677,7 @@ test('the lookup list is editable and a rename follows the records that used it'
   assert.equal((await api.invoke(ROUTES.lookups, post(ROUTES.lookups, { domain: 'not_a_domain', value: 'x' }))).status, 400)
 })
 
-test('a customer is created on first use and links to the records that name it', async () => {
+test('a customer is created on first use and links to the records that name it', dbSkip, async () => {
   const { api } = await makeApi()
   const saved = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'call',
@@ -694,7 +699,7 @@ test('a customer is created on first use and links to the records that name it',
   assert.equal(again.customers.length, 1)
 })
 
-test('an intake note is stored with the call it came from', async () => {
+test('an intake note is stored with the call it came from', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'call',
@@ -710,7 +715,7 @@ test('an intake note is stored with the call it came from', async () => {
   assert.match(payload.record.intakeNotes, /Line 3 faulted twice/)
 })
 
-test('a quote keeps the request it was written from', async () => {
+test('a quote keeps the request it was written from', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'quote',
@@ -733,7 +738,7 @@ test('a quote keeps the request it was written from', async () => {
   assert.ok(!JSON.stringify(filled.fields ?? {}).includes('Alex Sample'), 'the request does not become scope text')
 })
 
-test('notes are appended and deleted without saving the whole record', async () => {
+test('notes are appended and deleted without saving the whole record', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ notes: [] }) }))
 
@@ -750,7 +755,7 @@ test('notes are appended and deleted without saving the whole record', async () 
   assert.equal((await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: '   ' }))).status, 400)
 })
 
-test('renaming a record keeps its notes, time and documents attached', async () => {
+test('renaming a record keeps its notes, time and documents attached', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'call',
@@ -766,7 +771,7 @@ test('renaming a record keeps its notes, time and documents attached', async () 
   assert.equal((await api.invoke(ROUTES.rename, post(ROUTES.rename, { kind: 'call', id: 'SC-2026-042', to: 'not an id' }))).status, 400)
 })
 
-test('deleting returns the whole record so the client can undo it', async () => {
+test('deleting returns the whole record so the client can undo it', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'call',
@@ -786,7 +791,7 @@ test('deleting returns the whole record so the client can undo it', async () => 
   assert.equal((await api.invoke(ROUTES.delete, post(ROUTES.delete, { kind: 'call', id: 'SC-2026-008' }))).status, 404)
 })
 
-test('the document list only offers files that are still on disk', async () => {
+test('the document list only offers files that are still on disk', dbSkip, async () => {
   const { api, outputDir } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   const pdf = path.join(outputDir, 'SC-2026-008-service-report.pdf')
@@ -805,7 +810,7 @@ test('the document list only offers files that are still on disk', async () => {
   assert.ok(pruned.dropped.length >= 1)
 })
 
-test('a document can be forgotten without naming a file', async () => {
+test('a document can be forgotten without naming a file', dbSkip, async () => {
   const { api, outputDir } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   await fs.writeFile(path.join(outputDir, 'SC-2026-008-service-report.pdf'), '%PDF-1.4 stub')
@@ -826,7 +831,7 @@ test('a document can be forgotten without naming a file', async () => {
   assert.equal((await jsonOf(outside)).code, 'outside_output')
 })
 
-test('stats counts what the dashboard shows', async () => {
+test('stats counts what the dashboard shows', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord({ notes: ['a'], timeEntries: [] }) }))
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'quote', record: quoteRecord() }))
@@ -837,13 +842,13 @@ test('stats counts what the dashboard shows', async () => {
   assert.equal(typeof payload.stats.callsOpen, 'number')
 })
 
-test('an unknown action is rejected with the verbs it knows', async () => {
+test('an unknown action is rejected with the verbs it knows', dbSkip, async () => {
   const { api } = await makeApi()
   const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'rm-rf' }))
   assert.equal(response.status, 400)
 })
 
-test('every route the client calls is registered with a method list', async () => {
+test('every route the client calls is registered with a method list', dbSkip, async () => {
   const { api } = await makeApi()
   const declared = Object.values(api.handlers)
   assert.ok(declared.length >= 14)
@@ -855,7 +860,7 @@ test('every route the client calls is registered with a method list', async () =
   }
 })
 
-test('files already in the output folder can be linked to their record', async () => {
+test('files already in the output folder can be linked to their record', dbSkip, async () => {
   const { api, outputDir } = await makeApi()
   await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
   // What a v1.0.0 record left behind: the files are on disk, the link is gone,
@@ -878,7 +883,7 @@ test('files already in the output folder can be linked to their record', async (
   assert.equal(again.adopted, 0)
 })
 
-test('a note keeps its text after the round trip through the append endpoint', async () => {
+test('a note keeps its text after the round trip through the append endpoint', dbSkip, async () => {
   const { api } = await makeApi()
   await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() })))
   const added = await jsonOf(await api.invoke(ROUTES.note, post(ROUTES.note, { id: 'SC-2026-008', text: 'Third note, typed later.' })))
@@ -900,7 +905,7 @@ function credentialStub() {
   }
 }
 
-test('the Setup tab can ask which providers and models exist', async () => {
+test('the Setup tab can ask which providers and models exist', dbSkip, async () => {
   const { api } = await makeApi()
   const providers = await jsonOf(await api.invoke(ROUTES.options, get(ROUTES.options)))
   assert.deepEqual(providers.providers.map(entry => entry.value), ['qwencloud-token-plan'])
@@ -910,21 +915,21 @@ test('the Setup tab can ask which providers and models exist', async () => {
   assert.deepEqual(models.models.map(entry => entry.value), ['deepseek-v4.1-flash-1017'])
 })
 
-test('without a model service the Setup tab says so instead of showing an empty list', async () => {
+test('without a model service the Setup tab says so instead of showing an empty list', dbSkip, async () => {
   const { api } = await makeApi({ llm: null })
   const payload = await jsonOf(await api.invoke(ROUTES.options, get(ROUTES.options)))
   assert.deepEqual(payload.providers, [])
   assert.match(payload.note, /No model service/i)
 })
 
-test('a build with no folder chooser says so and leaves the path typed', async () => {
+test('a build with no folder chooser says so and leaves the path typed', dbSkip, async () => {
   const { api } = await makeApi()
   const response = await api.invoke(ROUTES.browse, post(ROUTES.browse, {}))
   assert.equal(response.status, 501)
   assert.equal((await jsonOf(response)).code, 'no_picker')
 })
 
-test('the folder chooser hands back the folder the operator picked', async () => {
+test('the folder chooser hands back the folder the operator picked', dbSkip, async () => {
   const { api } = await makeApi({ directoryPicker: { pick: async () => 'D:\\Shared\\FrommConnect' } })
   const payload = await jsonOf(await api.invoke(ROUTES.browse, post(ROUTES.browse, {})))
   assert.equal(payload.path, 'D:\\Shared\\FrommConnect')
@@ -933,7 +938,7 @@ test('the folder chooser hands back the folder the operator picked', async () =>
   assert.equal((await jsonOf(await cancelled.api.invoke(ROUTES.browse, post(ROUTES.browse, {})))).cancelled, true)
 })
 
-test('the database password lives in the credential store, never in settings', async () => {
+test('the database password lives in the credential store, never in settings', dbSkip, async () => {
   const { api, readStored } = await makeApi({ credentials: credentialStub() })
   assert.equal((await jsonOf(await api.invoke(ROUTES.secret, get(ROUTES.secret)))).configured, false)
 
@@ -945,20 +950,20 @@ test('the database password lives in the credential store, never in settings', a
   assert.equal((await jsonOf(await api.invoke(ROUTES.secret, get(ROUTES.secret)))).configured, false)
 })
 
-test('an empty password is not stored as a password', async () => {
+test('an empty password is not stored as a password', dbSkip, async () => {
   const { api } = await makeApi({ credentials: credentialStub() })
   const response = await api.invoke(ROUTES.secret, post(ROUTES.secret, { value: '   ' }))
   assert.equal(response.status, 400)
 })
 
-test('testing a database with nothing named is refused, not attempted', async () => {
+test('testing a database with nothing named is refused, not attempted', dbSkip, async () => {
   const { api } = await makeApi()
   const response = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'test-database', settings: {} }))
   assert.equal(response.status, 409)
   assert.equal((await jsonOf(response)).code, 'not_configured')
 })
 
-test('the Setup tab is told how to group its fields', async () => {
+test('the Setup tab is told how to group its fields', dbSkip, async () => {
   const { api } = await makeApi()
   const payload = await jsonOf(await api.invoke(ROUTES.settings, get(ROUTES.settings)))
   assert.deepEqual(payload.settingGroups.map(group => group.id),
@@ -966,7 +971,7 @@ test('the Setup tab is told how to group its fields', async () => {
   assert.ok(payload.settingsFields.every(field => payload.settingGroups.some(group => group.id === field.group)),
     'every field belongs to a section the renderer draws')
 })
-test('a customer a quote still names cannot be deleted, and a free one goes', async () => {
+test('a customer a quote still names cannot be deleted, and a free one goes', dbSkip, async () => {
   const { api } = await makeApi()
   const quote = await jsonOf(await api.invoke(ROUTES.record, post(ROUTES.record, {
     kind: 'quote',
@@ -990,7 +995,7 @@ test('a customer a quote still names cannot be deleted, and a free one goes', as
   assert.equal(after.customers.some(entry => entry.name === 'Nobody Ltd'), false)
 })
 
-test('Sync now with nothing configured answers in words, not a TypeError', async () => {
+test('Sync now with nothing configured answers in words, not a TypeError', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.settings, post(ROUTES.settings, { dbMode: 'server' }))
   const answer = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'sync-now' }))
@@ -1001,7 +1006,7 @@ test('Sync now with nothing configured answers in words, not a TypeError', async
   assert.doesNotMatch(body.error, /undefined|cannot read/i)
 })
 
-test('Re-send everything is a real action, not an unknown one', async () => {
+test('Re-send everything is a real action, not an unknown one', dbSkip, async () => {
   const { api } = await makeApi()
   await api.invoke(ROUTES.settings, post(ROUTES.settings, { dbMode: 'server' }))
   const answer = await api.invoke(ROUTES.action, post(ROUTES.action, { action: 'sync-reset' }))

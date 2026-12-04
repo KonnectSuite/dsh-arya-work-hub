@@ -7,10 +7,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 
 import { composeContactName, planContactSplit, splitContactName } from '../lib/people.js'
 import { openDb, SCHEMA_VERSION } from '../lib/db.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 async function tempStore(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-people-'))
@@ -86,7 +90,7 @@ function schemaFourDatabase(file) {
   db.close()
 }
 
-test('an installed database gains the name fields with every contact still intact', async t => {
+test('an installed database gains the name fields with every contact still intact', dbSkip, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-people-legacy-'))
   const file = path.join(dir, 'hub.sqlite')
   schemaFourDatabase(file)
@@ -114,7 +118,7 @@ test('an installed database gains the name fields with every contact still intac
   assert.equal(db.meta('schema_version'), String(SCHEMA_VERSION))
 })
 
-test('a contact is created and found by its parts', async t => {
+test('a contact is created and found by its parts', dbSkip, async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Metals' })
 
@@ -134,7 +138,7 @@ test('a contact is created and found by its parts', async t => {
   assert.equal(legacy.lastName, 'Smith')
 })
 
-test('editing one part of a name leaves the other where it was', async t => {
+test('editing one part of a name leaves the other where it was', dbSkip, async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Castings' })
   const created = db.createContact({ customerId: customer.id, firstName: 'Jane', lastName: 'Doe' })
@@ -146,7 +150,7 @@ test('editing one part of a name leaves the other where it was', async t => {
   assert.equal(cleared.lastName, '')
 })
 
-test('a role in use cannot be deleted, and renaming it moves the contacts with it', async t => {
+test('a role in use cannot be deleted, and renaming it moves the contacts with it', dbSkip, async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Foods' })
   db.createContact({ customerId: customer.id, firstName: 'Jane', role: 'Purchasing' })
@@ -162,7 +166,7 @@ test('a role in use cannot be deleted, and renaming it moves the contacts with i
   assert.equal(db.deleteLookup('contact_role', 'Buying'), true)
 })
 
-test('the role list is seeded with what this work actually asks for', async t => {
+test('the role list is seeded with what this work actually asks for', dbSkip, async t => {
   const db = await tempStore(t)
   const roles = db.lookups('contact_role').map(row => row.label)
   assert.ok(roles.includes('Primary contact'))
@@ -171,7 +175,7 @@ test('the role list is seeded with what this work actually asks for', async t =>
   assert.ok(roles.includes('Other'))
 })
 
-test('a contact travels with its name parts, and an older peer still lands', async t => {
+test('a contact travels with its name parts, and an older peer still lands', dbSkip, async t => {
   const source = await tempStore(t)
   const target = await tempStore(t)
   const customer = source.createCustomer({ name: 'Example Metals' })
@@ -202,7 +206,7 @@ test('a contact travels with its name parts, and an older peer still lands', asy
   assert.equal(legacy.firstName, 'Chris')
   assert.equal(legacy.lastName, 'Roe')
 })
-test('a name typed into a picker is split, and the same person is not added twice', async t => {
+test('a name typed into a picker is split, and the same person is not added twice', dbSkip, async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Foods' })
 

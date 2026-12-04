@@ -48,6 +48,7 @@
     "branding/logo-mark.png",
     "README.md",
     "CHANGELOG.md",
+    "UPDATE.md",
     "CONTRIBUTING.md",
     "LICENSE.txt",
     "docs/*.md"

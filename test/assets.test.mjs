@@ -16,7 +16,11 @@ import {
   MAX_ASSET_NAME, cleanAssetName, foldAssetName, isoDay,
   planAssetBackfill, summariseAssetHistory
 } from '../lib/assets.js'
-import { openDb } from '../lib/db.js'
+import { openDb, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 async function tempStore(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-assets-'))
@@ -87,7 +91,7 @@ test('the history summary counts every visit and dates the ones it can', () => {
   assert.equal(empty.lastService, '')
 })
 
-test('an asset belongs to one customer, and typing its name again selects it', async t => {
+test('an asset belongs to one customer, and typing its name again selects it', dbSkip, async t => {
   const db = await tempStore(t)
   const foods = db.createCustomer({ name: 'Example Foods' })
   const metals = db.createCustomer({ name: 'Example Metals' })
@@ -116,7 +120,7 @@ test('an asset belongs to one customer, and typing its name again selects it', a
   assert.throws(() => db.createAsset({ customerId: foods.id, name: '   ' }), /needs a name/)
 })
 
-test('calls on an asset stack up into its history', async t => {
+test('calls on an asset stack up into its history', dbSkip, async t => {
   const db = await tempStore(t)
   const foods = db.createCustomer({ name: 'Example Foods' })
   const metals = db.createCustomer({ name: 'Example Metals' })
@@ -150,7 +154,7 @@ test('calls on an asset stack up into its history', async t => {
   assert.equal(db.assetHistory('ast-does-not-exist'), null)
 })
 
-test('a machine on a call cannot be deleted, and renaming one reaches its calls', async t => {
+test('a machine on a call cannot be deleted, and renaming one reaches its calls', dbSkip, async t => {
   const db = await tempStore(t)
   const foods = db.createCustomer({ name: 'Example Foods' })
   const binder = db.createAsset({ customerId: foods.id, name: 'Press Line 3' })
@@ -180,7 +184,7 @@ test('a machine on a call cannot be deleted, and renaming one reaches its calls'
   assert.equal(db.deleteAsset('ast-does-not-exist').removed, null)
 })
 
-test('an asset and its tombstone travel between workstations', async t => {
+test('an asset and its tombstone travel between workstations', dbSkip, async t => {
   const source = await tempStore(t)
   const target = await tempStore(t)
   const foods = source.createCustomer({ name: 'Example Metals' })
@@ -211,7 +215,7 @@ test('an asset and its tombstone travel between workstations', async t => {
   assert.equal(target.assets().length, 0)
 })
 
-test('the register counts assets, so a sync report can show them', async t => {
+test('the register counts assets, so a sync report can show them', dbSkip, async t => {
   const db = await tempStore(t)
   const foods = db.createCustomer({ name: 'Example Foods' })
   db.createAsset({ customerId: foods.id, name: 'Press Line 3' })

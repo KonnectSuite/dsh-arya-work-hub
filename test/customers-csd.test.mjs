@@ -10,10 +10,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 
 import { composeAddress, openDb, SCHEMA_VERSION, splitAddress } from '../lib/db.js'
 import { createApi, ROUTES } from '../index.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 /**
  * A store in a throwaway folder. The close is registered in the same hook as
@@ -82,7 +86,7 @@ test('the line the page draws is rebuilt from the parts', () => {
     '1 Main St, Springfield, PA 00000')
 })
 
-test('an installed database gains the CSD fields, with its addresses already in them', async t => {
+test('an installed database gains the CSD fields, with its addresses already in them', dbSkip, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-csd-legacy-'))
   const file = path.join(dir, 'hub.sqlite')
   legacyDatabase(file)
@@ -110,7 +114,7 @@ test('an installed database gains the CSD fields, with its addresses already in 
   assert.equal(db.meta('schema_version'), String(SCHEMA_VERSION))
 })
 
-test('CSD number and payment terms are fields of their own, and notes stay empty', async t => {
+test('CSD number and payment terms are fields of their own, and notes stay empty', dbSkip, async t => {
   const db = await tempStore(t)
 
   const created = db.createCustomer({
@@ -131,7 +135,7 @@ test('CSD number and payment terms are fields of their own, and notes stay empty
   assert.equal(edited.notes, '')
 })
 
-test('a customer given only a line gets the parts split out of it', async t => {
+test('a customer given only a line gets the parts split out of it', dbSkip, async t => {
   const db = await tempStore(t)
 
   const created = db.createCustomer({
@@ -143,7 +147,7 @@ test('a customer given only a line gets the parts split out of it', async t => {
   assert.equal(created.zip, '00000')
 })
 
-test('the register can be searched by CSD number', async t => {
+test('the register can be searched by CSD number', dbSkip, async t => {
   const db = await tempStore(t)
   db.createCustomer({ name: 'Example Metals', csdNumber: '00000' })
   db.createCustomer({ name: 'Example Castings', csdNumber: '00002' })
@@ -152,7 +156,7 @@ test('the register can be searched by CSD number', async t => {
   assert.deepEqual(db.customers({ search: 'castings' }).map(row => row.name), ['Example Castings'])
 })
 
-test('the shared record carries the CSD fields and the address parts', async t => {
+test('the shared record carries the CSD fields and the address parts', dbSkip, async t => {
   const db = await tempStore(t)
   const created = db.createCustomer({
     name: 'Example Foods', csdNumber: '00002', paymentTerms: 'T001 - P00',
@@ -169,7 +173,7 @@ test('the shared record carries the CSD fields and the address parts', async t =
   assert.equal(payload.notes, '')
 })
 
-test('a customer travels to another workstation with its CSD fields intact', async t => {
+test('a customer travels to another workstation with its CSD fields intact', dbSkip, async t => {
   const source = await tempStore(t)
   const target = await tempStore(t)
   const created = source.createCustomer({
@@ -193,7 +197,7 @@ test('a customer travels to another workstation with its CSD fields intact', asy
   assert.equal(arrived.notes, '')
 })
 
-test('the route the customer screen reads returns the fields it draws', async t => {
+test('the route the customer screen reads returns the fields it draws', dbSkip, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-csd-api-'))
   let stored = null
   const api = createApi({

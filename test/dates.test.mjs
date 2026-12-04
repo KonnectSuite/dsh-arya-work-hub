@@ -13,7 +13,11 @@ import path from 'node:path'
 import {
   applyDateRange, dateRange, dayOf, describeRange, isIsoDate, normaliseDates
 } from '../lib/dates.js'
-import { openDb } from '../lib/db.js'
+import { openDb, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 const CLIENT = path.join(import.meta.dirname, '..', 'client.js')
 
@@ -69,7 +73,7 @@ test('the one-line form the report and CSV read is unchanged', () => {
   assert.equal(describeRange(['2026-03-04', '2026-03-04']), '2026-03-04')
 })
 
-test('a call stores the days as a list, whatever the screen did', async t => {
+test('a call stores the days as a list, whatever the screen did', dbSkip, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-dates-'))
   const db = openDb(path.join(dir, 'hub.sqlite'))
   t.after(async () => {

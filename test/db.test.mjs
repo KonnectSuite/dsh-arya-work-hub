@@ -5,9 +5,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 
 import { openDb, SCHEMA_VERSION } from '../lib/db.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 async function tempDb(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-db-'))
@@ -15,7 +19,7 @@ async function tempDb(t) {
   return path.join(dir, 'hub.sqlite')
 }
 
-test('a quote remembers the request that started it', async t => {
+test('a quote remembers the request that started it', dbSkip, async t => {
   const file = await tempDb(t)
   const db = openDb(file)
   const saved = db.saveQuote({
@@ -37,7 +41,7 @@ test('a quote remembers the request that started it', async t => {
   reopened.close()
 })
 
-test('an installed database gains the quote intake columns on open', async t => {
+test('an installed database gains the quote intake columns on open', dbSkip, async t => {
   const file = await tempDb(t)
   const db = openDb(file)
   assert.equal(db.meta('schema_version'), String(SCHEMA_VERSION))
@@ -64,7 +68,7 @@ test('an installed database gains the quote intake columns on open', async t => 
   migrated.close()
 })
 
-test('a document group lists the Word file before the PDF made from it', async t => {
+test('a document group lists the Word file before the PDF made from it', dbSkip, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-docs-'))
   t.after(() => fs.rm(dir, { recursive: true, force: true }))
   const db = openDb(path.join(dir, 'hub.sqlite'))
@@ -91,7 +95,7 @@ test('a document group lists the Word file before the PDF made from it', async t
   assert.deepEqual(db.call('SC-2026-008').files.map(g => g.base), ['SC-2026-008-second', 'SC-2026-008-service-report'])
   db.close()
 })
-test('a customer that a quote still names cannot be deleted', async t => {
+test('a customer that a quote still names cannot be deleted', dbSkip, async t => {
   const file = await tempDb(t)
   const db = openDb(file)
   const customer = db.createCustomer({ name: 'Example Automation' })
@@ -104,7 +108,7 @@ test('a customer that a quote still names cannot be deleted', async t => {
   db.close()
 })
 
-test('a customer nothing points at goes, and its contacts go with it', async t => {
+test('a customer nothing points at goes, and its contacts go with it', dbSkip, async t => {
   const file = await tempDb(t)
   const db = openDb(file)
   const customer = db.createCustomer({ name: 'Nobody Ltd' })
@@ -123,7 +127,7 @@ test('a customer nothing points at goes, and its contacts go with it', async t =
   db.close()
 })
 
-test('a contact that a call still names cannot be deleted', async t => {
+test('a contact that a call still names cannot be deleted', dbSkip, async t => {
   const file = await tempDb(t)
   const db = openDb(file)
   const customer = db.createCustomer({ name: 'Example Automation' })

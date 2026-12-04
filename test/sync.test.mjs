@@ -8,8 +8,12 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { cursorOf, cursorParts, openDb } from '../lib/db.js'
+import { cursorOf, cursorParts, openDb, sqliteSupported, sqliteUnavailableReason } from '../lib/db.js'
 import { chunkStatements, exchange, literal, parseRows, schemaSql, selectSql, upsertSql } from '../lib/sync.js'
+
+// A store needs node:sqlite, built into Node from 22.5 - the floor package.json
+// declares. On an older runtime these tests report a skip instead of dying at import.
+const dbSkip = sqliteSupported ? {} : { skip: sqliteUnavailableReason }
 
 async function tempDb(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-sync-'))
@@ -108,7 +112,7 @@ test('literal doubles quotes and keeps the newline of a real note', () => {
   assert.equal(literal("it's", 'postgres'), "'it''s'")
 })
 
-test('one exchange pushes what changed, pulls what arrived, and moves the watermarks', async (t) => {
+test('one exchange pushes what changed, pulls what arrived, and moves the watermarks', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-771', customer: 'Example Automation', site: 'Springfield, OH' })
 
@@ -153,7 +157,7 @@ test('one exchange pushes what changed, pulls what arrived, and moves the waterm
   assert.ok(select.includes(`updated_at > N'${sinceStamp}'`), 'the pull went back to the start')
 })
 
-test('a failed pull leaves the watermark alone so nothing is skipped', async (t) => {
+test('a failed pull leaves the watermark alone so nothing is skipped', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-773', customer: 'Example Automation' })
   const before = db.syncCursor('calls', 'pull')
@@ -167,7 +171,7 @@ test('a failed pull leaves the watermark alone so nothing is skipped', async (t)
   assert.equal(db.syncCursor('calls', 'pull'), before)
 })
 
-test('a local row newer than the server copy survives, an older one is replaced', async (t) => {
+test('a local row newer than the server copy survives, an older one is replaced', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-774', customer: 'Local wins' })
   db.saveCall({ id: 'SC-2026-775', customer: 'Server wins' })
@@ -191,7 +195,7 @@ test('a local row newer than the server copy survives, an older one is replaced'
   assert.equal(db.call('SC-2026-775').customer, 'Server replaced it')
 })
 
-test('a delete from the server removes the record and its documents', async (t) => {
+test('a delete from the server removes the record and its documents', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-776', customer: 'Gone soon' })
   db.recordDocument({ number: 'SC-2026-776', base: 'SC-2026-776-service-report', kind: 'docx', filePath: 'x.docx', bytes: 120 })
@@ -206,7 +210,7 @@ test('a delete from the server removes the record and its documents', async (t) 
   assert.equal(db.syncApply('calls', { id: 'SC-2026-776', updatedAt: '2999-01-02T00:00:00.000Z', deleted: true, payload: null }), false)
 })
 
-test('a local delete becomes a tombstone that travels', async (t) => {
+test('a local delete becomes a tombstone that travels', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-777', customer: 'Deleted here' })
   const from = db.syncCursor('calls', 'push')
@@ -223,7 +227,7 @@ test('a local delete becomes a tombstone that travels', async (t) => {
   assert.equal(afterRevival.at(-1).deleted, false)
 })
 
-test('a pulled record this computer cannot take is counted and named, not swallowed', async (t) => {
+test('a pulled record this computer cannot take is counted and named, not swallowed', dbSkip, async (t) => {
   const db = await tempDb(t)
   // Two workstations typed the same customer name, so the unique index keeps only one.
   db.createCustomer({ name: 'Riverbend Packaging Co.' })
@@ -251,7 +255,7 @@ test('a pulled record this computer cannot take is counted and named, not swallo
   assert.equal(db.customers().length, 1)
 })
 
-test('re-sending offers every row again and leaves the pull watermarks alone', async (t) => {
+test('re-sending offers every row again and leaves the pull watermarks alone', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveCall({ id: 'SC-2026-778', customer: 'Example Automation' })
   db.setSyncCursor('calls', 'push', cursorOf('2026-12-02T12:00:00.000Z', 'SC-2026-778'))
@@ -265,7 +269,7 @@ test('re-sending offers every row again and leaves the pull watermarks alone', a
   assert.ok(db.syncChanges('calls', db.syncCursor('calls', 'push')).some(row => row.id === 'SC-2026-778'))
 })
 
-test('the echo of a delete this computer already made is not reported as a skip', async (t) => {
+test('the echo of a delete this computer already made is not reported as a skip', dbSkip, async (t) => {
   const db = await tempDb(t)
   const gone = {
     id: 'cus-already-gone',
@@ -284,7 +288,7 @@ test('the echo of a delete this computer already made is not reported as a skip'
   assert.doesNotMatch(result.message, /could not be applied/)
 })
 
-test('a renamed quote leaves a tombstone for the number it abandoned', async (t) => {
+test('a renamed quote leaves a tombstone for the number it abandoned', dbSkip, async (t) => {
   const db = await tempDb(t)
   db.saveQuote({ id: 'FC-Q-2026-901', customer: 'Example Automation' })
   const from = db.syncCursor('quotes', 'push')
