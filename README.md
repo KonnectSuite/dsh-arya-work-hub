@@ -1,5 +1,7 @@
 # FrommConnect Hub
 
+**Current release: v0.4.1** (2026-12-04). A data-hygiene release with no behaviour change. [Release notes](https://github.com/KonnectSuite/dsh-arya-work-hub/releases/tag/v0.4.1) | [CHANGELOG](CHANGELOG.md)
+
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) / AryaCode plugin that adds one left-sidebar entry — **FrommConnect** — opening an internal work hub with two workflows:
 
 1. **Service calls** — log a call, track time against it, write rough field notes, polish them with AI into report prose, and produce a Word + PDF **service report** from `templates/Service Report Template.docx`.
@@ -37,7 +39,7 @@ Field notes get written on a ladder and typed up twice — once into the report,
 
 ```
 github:KonnectSuite/dsh-arya-work-hub
-github:KonnectSuite/dsh-arya-work-hub#v1.2.0
+github:KonnectSuite/dsh-arya-work-hub#v0.4.1
 ```
 
 The bare form follows `main` and needs a reinstall to change; the tagged form is what a shop floor should run, because "the version that worked yesterday" stays installable.
@@ -122,6 +124,7 @@ Local mode is the default: one machine, one database, no server. Point Setup at 
 
 ## Documentation
 
+- [docs/using-the-hub.md](docs/using-the-hub.md) - the day-to-day path: a service call end to end, a quote end to end, where the files go
 - [docs/setup.md](docs/setup.md) — installing, dependencies, the install buttons, folders, model choice, the team database
 - [docs/sync.md](docs/sync.md) — how records travel between workstations, conflicts, deletes, what does not travel
 - [docs/templates.md](docs/templates.md) — editing or replacing the Word templates, what the filler matches on
@@ -153,7 +156,7 @@ No build step, no TypeScript, no bundler. `index.js` is the Host half, `client.j
 
 ## Distribution
 
-No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v0.1.0`) so an update is a decision, not a surprise. `npm pack` also produces a `.tgz` for a machine that cannot reach the repository by git.
+No publish step is required — machines install from the git tag. To release: edit `CHANGELOG.md`, run `npm version patch|minor|major`, then `git push --follow-tags`. Pin company machines to a tag (`#v0.4.1`) so an update is a decision, not a surprise. `npm pack` also produces a `.tgz` for a machine that cannot reach the repository by git.
 
 ## Versioning
 
