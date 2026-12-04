@@ -235,6 +235,7 @@ window.__ModuleLoader__.load({
       'setup.title': 'Setup',
       'setup.hint': 'What this plugin needs, and where it stands right now.',
       'setup.dependencies': 'Dependencies',
+      'setup.depsSummary': '{ok} of {total} ready',
       'setup.settings': 'Settings',
       'setup.folders': 'Folders',
       'setup.templates': 'Templates',
@@ -282,6 +283,37 @@ window.__ModuleLoader__.load({
       'setup.dbListHint': 'Test the connection and the server\'s databases, schemas and installed instances become suggestions in the fields above. They stay typeable: a database you have not created yet still has to be nameable.',
       'setup.dbLoaded': '{dbs} database(s) and {schemas} schema(s) loaded into the fields above.',
 
+      'common.addNew': 'Add new…',
+      'common.addNewHint': 'Type the name. It is added to the list and selected, and everything else you have typed stays where it is.',
+      'common.added': '{name} added',
+
+      'calls.timeManual': 'Add time by hand',
+      'calls.timeManualHint': 'Forgot to start the timer? Enter the date and the times you were there; it lands in the same total as a timed visit.',
+      'calls.timeDate': 'Date',
+      'calls.timeStart': 'Start',
+      'calls.timeEnd': 'End',
+      'calls.timeAdd': 'Add time',
+      'calls.timeUpdate': 'Save time',
+      'calls.timeAdded': 'Time added',
+      'calls.timeUpdated': 'Time updated',
+      'calls.timeDeleted': 'Time entry removed',
+      'calls.entryEdit': 'Edit this entry',
+      'calls.entryDelete': 'Delete this entry',
+      'calls.entryDuration': 'Duration',
+      'calls.entryWhen': 'When',
+      'calls.entriesEmptyTitle': 'No time on this call yet',
+      'calls.entriesEmptyBody': 'Start the timer when you arrive, or add the visit by hand if you forgot.',
+
+      'customers.firstName': 'First name',
+      'customers.lastName': 'Last name',
+      'customers.contactEdit': 'Edit contact',
+      'customers.contactSaved': 'Contact saved',
+      'customers.contactCancel': 'Cancel edit',
+      'customers.noContactsTitle': 'No contacts yet',
+      'customers.addressDetails': 'Address details',
+
+      'lists.contactRole': 'Contact roles',
+
       'state.ok': 'ready',
       'state.missing': 'missing',
       'state.broken': 'broken',
@@ -303,169 +335,313 @@ window.__ModuleLoader__.load({
     const t = key => (EN[key] !== undefined ? EN[key] : key)
     const fill = (text, values) => String(text).replace(/\{(\w+)\}/g, (all, key) => (values[key] !== undefined ? String(values[key]) : all))
 
+// @mirror picklists:begin — the browser half cannot import from lib/, so these
+// three rules are stated here as well. test/picklists.test.mjs evaluates this
+// block and compares it with lib/picklists.js, so the two cannot drift apart.
+    const ADD_NEW = '__add_new__'
+    const cleanPick = (value, max = 140) => String(value ?? '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max)
+      .trim()
+    const pickFold = value => cleanPick(value).toLowerCase()
+    function resolvePick(options = [], typed) {
+      const value = cleanPick(typed)
+      if (!value) return { ok: false, error: 'Type a name first.' }
+      const wanted = pickFold(value)
+      const hit = (Array.isArray(options) ? options : []).find(option => {
+        const candidate = typeof option === 'string' ? option : option?.value
+        const label = typeof option === 'string' ? option : option?.label
+        return pickFold(candidate) === wanted || (label !== undefined && pickFold(label) === wanted)
+      })
+      if (hit) {
+        const existing = typeof hit === 'string' ? hit : hit.value ?? hit.label
+        return { ok: true, value: String(existing), created: false }
+      }
+      return { ok: true, value, created: true }
+    }
+    // @mirror picklists:end
+
+    // @mirror disclosure:begin — sections start closed; opening is opt-in.
+    function initialDisclosure(ids = []) {
+      const state = {}
+      for (const id of Array.isArray(ids) ? ids : []) state[String(id)] = false
+      return state
+    }
+    function toggleDisclosure(state, id) {
+      const key = String(id)
+      return { ...(state ?? {}), [key]: !(state ?? {})[key] }
+    }
+    function isOpen(state, id) {
+      return (state ?? {})[String(id)] === true
+    }
+    // @mirror disclosure:end
+
+    /** Local "YYYY-MM-DD" for a date input, without a UTC shift. */
+    function todayValue(ms = Date.now()) {
+      const date = new Date(ms)
+      const pad = value => String(value).padStart(2, '0')
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    }
+
+    /** A millisecond stamp as the two strings the manual form edits. */
+    function stampFields(ms) {
+      const date = new Date(Number(ms))
+      if (Number.isNaN(date.getTime())) return { date: '', time: '' }
+      const pad = value => String(value).padStart(2, '0')
+      return {
+        date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+        time: `${pad(date.getHours())}:${pad(date.getMinutes())}`
+      }
+    }
+
+    /** A call's total, summed as milliseconds and rounded once. */
+    function sumMinutes(entries) {
+      if (!Array.isArray(entries)) return 0
+      const ms = entries.reduce((sum, entry) => {
+        const start = Number(entry?.startedAtMs ?? 0)
+        const end = Number(entry?.endedAtMs ?? 0)
+        return sum + Math.max(0, end - start)
+      }, 0)
+      return Math.round(ms / 60_000)
+    }
+
     /* ------------------------------------------------------------------- css */
 
     // Shell tokens only: the plugin must follow the theme it is dropped into,
     // light or dark, without a second stylesheet per mode.
+// One design language, expressed once.
+    //
+    // The rules this file follows, so a new screen cannot invent its own:
+    //   * spacing on a 4 px rhythm (4/8/12/16/24/32); nothing in between;
+    //   * one control height (32 px) for every input, select and button, so a
+    //     row of them lines up without per-screen nudging;
+    //   * one type scale: 11 meta, 12 label, 13 body, 15 row title, 19 page
+    //     title, 23 number. No uppercase micro-labels anywhere;
+    //   * colour comes from the host's own palette - the plugin has no theme of
+    //     its own. The few values the host has no alias for (the olive accent,
+    //     the four status tints, the shadows) are declared once below and again
+    //     under the host's dark selector, so flipping AryaCode's appearance
+    //     flips the hub with no control of its own and no reload.
+    //   * depth is a hairline plus a light shadow, never a boxed grid; rows are
+    //     separated by a divider that only shows on hover;
+    //   * every number column is tabular, so digits line up down the page.
     const CSS = [
-      '.fc-page{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);font-size:13px}',
-      '.fc-page{--fc-accent:#a1945d;--fc-accent-ink:#6b6236;--fc-accent-soft:color-mix(in srgb,#a1945d 16%,transparent);--fc-accent-edge:color-mix(in srgb,#a1945d 26%,transparent);--fc-ok-ink:#1c7a46;--fc-ok-soft:color-mix(in srgb,#1f8b4c 11%,transparent);--fc-ok-edge:color-mix(in srgb,#1f8b4c 20%,transparent);--fc-warn-ink:#8a5c07;--fc-warn-soft:color-mix(in srgb,#b57d10 12%,transparent);--fc-warn-edge:color-mix(in srgb,#b57d10 22%,transparent);--fc-error-ink:#a5302a;--fc-error-soft:color-mix(in srgb,#c0392b 11%,transparent);--fc-error-edge:color-mix(in srgb,#c0392b 20%,transparent);--fc-busy-ink:#2456c4;--fc-busy-soft:color-mix(in srgb,#2f6feb 11%,transparent);--fc-busy-edge:color-mix(in srgb,#2f6feb 20%,transparent);--fc-shadow-1:0 1px 2px rgba(16,24,40,.04);--fc-shadow-2:0 2px 6px rgba(16,24,40,.07);--fc-shadow-pop:0 8px 26px rgba(16,24,40,.16);--fc-shadow-dialog:0 24px 64px rgba(16,24,40,.28);--fc-shadow-bar:0 -6px 16px rgba(16,24,40,.07)}',
-      'body[data-ds-dark-theme] .fc-page{--fc-accent-ink:#e3d9ae;--fc-accent-soft:color-mix(in srgb,#a1945d 26%,transparent);--fc-accent-edge:color-mix(in srgb,#a1945d 40%,transparent);--fc-ok-ink:#6fd39b;--fc-ok-soft:color-mix(in srgb,#2ea36a 22%,transparent);--fc-warn-ink:#e8bb63;--fc-warn-soft:color-mix(in srgb,#b57d10 24%,transparent);--fc-error-ink:#f0968e;--fc-error-soft:color-mix(in srgb,#c0392b 22%,transparent);--fc-busy-ink:#8ab6ff;--fc-busy-soft:color-mix(in srgb,#2f6feb 22%,transparent);--fc-shadow-1:0 1px 2px rgba(0,0,0,.5);--fc-shadow-2:0 2px 8px rgba(0,0,0,.55);--fc-shadow-pop:0 10px 30px rgba(0,0,0,.6);--fc-shadow-dialog:0 26px 70px rgba(0,0,0,.7);--fc-shadow-bar:0 -6px 18px rgba(0,0,0,.55)}',
-      '.fc-top{display:flex;align-items:center;gap:11px;padding:12px clamp(16px,2.4vw,26px);border-bottom:1px solid var(--dsw-alias-border-l1,#ececec)}',
-      '.fc-top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.15}',
-      '.fc-top p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-page{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}',
+      '.fc-page{--fc-accent:#a1945d;--fc-accent-ink:#6b6236;--fc-accent-soft:color-mix(in srgb,#a1945d 14%,transparent);--fc-accent-edge:color-mix(in srgb,#a1945d 30%,transparent);--fc-ok-ink:#1c7a46;--fc-ok-soft:color-mix(in srgb,#1f8b4c 10%,transparent);--fc-ok-edge:color-mix(in srgb,#1f8b4c 30%,transparent);--fc-warn-ink:#8a5c00;--fc-warn-soft:color-mix(in srgb,#b57d10 12%,transparent);--fc-warn-edge:color-mix(in srgb,#b57d10 34%,transparent);--fc-error-ink:#a8342a;--fc-error-soft:color-mix(in srgb,#c0392b 10%,transparent);--fc-error-edge:color-mix(in srgb,#c0392b 30%,transparent);--fc-busy-ink:#1f4fa8;--fc-busy-soft:color-mix(in srgb,#2f6feb 10%,transparent);--fc-busy-edge:color-mix(in srgb,#2f6feb 30%,transparent);--fc-shadow-1:0 1px 2px rgba(15,18,22,.04);--fc-shadow-2:0 2px 6px rgba(15,18,22,.07);--fc-shadow-bar:0 4px 16px rgba(15,18,22,.10);--fc-shadow-pop:0 8px 24px rgba(15,18,22,.14);--fc-shadow-dialog:0 16px 48px rgba(15,18,22,.24);--fc-ctl-h:32px;--fc-r-ctl:8px;--fc-r-card:10px;--fc-row-hover:color-mix(in srgb,var(--dsw-alias-label-primary,#1a1a1a) 4%,transparent)}',
+      'body[data-ds-dark-theme] .fc-page{--fc-accent-ink:#e6dcb4;--fc-accent-soft:color-mix(in srgb,#a1945d 22%,transparent);--fc-accent-edge:color-mix(in srgb,#a1945d 44%,transparent);--fc-ok-ink:#7ddcA4;--fc-ok-soft:color-mix(in srgb,#2ea86a 22%,transparent);--fc-ok-edge:color-mix(in srgb,#2ea86a 44%,transparent);--fc-warn-ink:#f0c063;--fc-warn-soft:color-mix(in srgb,#c8901c 22%,transparent);--fc-warn-edge:color-mix(in srgb,#c8901c 44%,transparent);--fc-error-ink:#f08d81;--fc-error-soft:color-mix(in srgb,#d9544a 22%,transparent);--fc-error-edge:color-mix(in srgb,#d9544a 44%,transparent);--fc-busy-ink:#9ec3ff;--fc-busy-soft:color-mix(in srgb,#4b86f0 22%,transparent);--fc-busy-edge:color-mix(in srgb,#4b86f0 44%,transparent);--fc-shadow-1:0 1px 2px rgba(0,0,0,.30);--fc-shadow-2:0 2px 8px rgba(0,0,0,.38);--fc-shadow-bar:0 4px 16px rgba(0,0,0,.45);--fc-shadow-pop:0 8px 24px rgba(0,0,0,.55);--fc-shadow-dialog:0 16px 48px rgba(0,0,0,.65);--fc-row-hover:color-mix(in srgb,#fff 6%,transparent)}',
+      '.fc-page,.fc-page *{box-sizing:border-box}',
+      '@media (prefers-reduced-motion:reduce){.fc-btn,.fc-row,.fc-nav button,.fc-icon,.fc-acc-head{transition:none}}',
+
+      // ---- frame
+      '.fc-top{display:flex;align-items:center;gap:12px;padding:12px clamp(16px,2.4vw,28px);border-bottom:1px solid var(--dsw-alias-border-l1,#ececec);background:var(--dsw-alias-bg-base,#fff)}',
+      '[data-platform="win32"] .fc-top{padding-top:calc(12px + var(--dsh-frame-top-clearance,0px))}',
+      '.fc-top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.2}',
+      '.fc-top p{margin:2px 0 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
       '.fc-top .fc-actions{margin:0}',
-      '.fc-shell{flex:1;display:grid;grid-template-columns:212px minmax(0,1fr);min-height:0}',
+      '.fc-shell{flex:1;display:grid;grid-template-columns:208px minmax(0,1fr);min-height:0}',
       '@media (max-width:820px){.fc-shell{grid-template-columns:1fr}.fc-nav{display:none}}',
-      '.fc-nav{border-right:1px solid var(--dsw-alias-border-l1,#ececec);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}',
-      '.fc-nav button{position:relative;display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:7px;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);font:inherit;font-size:12.5px;cursor:pointer;transition:background .12s ease,color .12s ease}',
+      '.fc-nav{border-right:1px solid var(--dsw-alias-border-l1,#ececec);padding:12px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto;background:var(--dsw-alias-bg-base,#fff)}',
+      '.fc-nav button{position:relative;display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;transition:background .12s ease,color .12s ease}',
       '.fc-nav button:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.045));color:var(--dsw-alias-label-primary,#1a1a1a)}',
       '.fc-nav button[aria-current="page"]{background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.055));color:var(--dsw-alias-label-primary,#1a1a1a);font-weight:600;box-shadow:inset 2px 0 0 var(--fc-accent)}',
-      '.fc-nav .fc-count{margin-left:auto;min-width:18px;text-align:center;font-size:10.5px;font-weight:500;color:var(--dsw-alias-label-secondary,#666);background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05));border-radius:999px;padding:1px 5px;font-variant-numeric:tabular-nums}',
-      '.fc-main{min-width:0;overflow:auto;padding:22px clamp(16px,2.6vw,30px) 64px}',
-      '.fc-main h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.2}',
-      '.fc-main h3{margin:0 0 8px;font-size:13px;font-weight:600;letter-spacing:-.005em}',
-      '.fc-lede{margin:3px 0 16px;font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#666);max-width:72ch}',
-      '.fc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px;margin:0 0 20px}',
-      '.fc-tile{border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;padding:12px 14px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-1);transition:border-color .12s ease,box-shadow .12s ease}',
-      '.fc-tile:hover{border-color:var(--dsw-alias-border-l3,#d8d8d8);box-shadow:var(--fc-shadow-2)}',
-      '.fc-tile b{display:block;font-size:23px;font-weight:600;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
-      '.fc-tile span{display:block;margin-top:3px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-card{border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);padding:14px 15px;margin:0 0 14px;box-shadow:var(--fc-shadow-1)}',
-      '.fc-card-head{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}',
-      '.fc-card-head h3{margin:0}',
-      '.fc-card-head .fc-hint{margin:0}',
-      '.fc-hint{margin:2px 0 10px;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
-      '.fc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:11px 12px}',
-      '.fc-field{display:flex;flex-direction:column;gap:4px;min-width:0}',
-      '.fc-field>span{font-size:11.5px;font-weight:500;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
-      '.fc-field>.fc-status{font-weight:400;font-size:11px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
-      '.fc-field input,.fc-field textarea,.fc-field select{font:inherit;font-size:13px;padding:7px 9px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;min-width:0;transition:border-color .12s ease,box-shadow .12s ease}',
-      '.fc-field input:hover,.fc-field textarea:hover,.fc-field select:hover{border-color:var(--dsw-alias-border-l3,#c9c9c9)}',
-      '.fc-field input:focus,.fc-field textarea:focus,.fc-field select:focus{outline:0;border-color:var(--dsw-alias-state-business-primary,#2f6feb);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 16%,transparent)}',
-      '.fc-field textarea{min-height:72px;resize:vertical;line-height:1.55}',
-      '.fc-field.wide{grid-column:1/-1}',
-      '.fc-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:10px}',
-      '.fc-actions.tight{margin-top:0}',
-      // The save bar rides the bottom of the viewport: on a form this tall the
-      // alternative is a lone button under 1,800 px of fields, which is how
-      // people test a connection, walk away and lose it.
-      '.fc-savebar{position:sticky;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0 0 14px;border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-bar)}',
-      '.fc-savebar.is-dirty{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 40%,var(--dsw-alias-border-l2,#e6e6e6));box-shadow:var(--fc-shadow-bar),0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 10%,transparent)}',
-      '.fc-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:500;padding:6px 12px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap;box-shadow:var(--fc-shadow-1);transition:background .12s ease,border-color .12s ease}',
-      '.fc-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));border-color:var(--dsw-alias-border-l3,#cfcfcf)}',
-      '.fc-btn.primary{background:var(--dsw-alias-state-business-primary,#2f6feb);border-color:transparent;color:var(--dsw-alias-label-primary-inverted,#fff)}',
-      '.fc-btn.primary:hover{filter:brightness(1.07)}',
-      '.fc-btn.ghost{border-color:transparent;background:none;box-shadow:none;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-btn.ghost:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05))}',
-      '.fc-btn.danger{color:var(--dsw-alias-state-error-primary,#c0392b)}',
-      '.fc-btn:disabled{opacity:.45;cursor:not-allowed}',
-      '.fc-icon{display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-tertiary,#8a8a8a);cursor:pointer;padding:0;transition:background .12s ease,color .12s ease}',
-      '.fc-icon:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-nav .fc-count{margin-left:auto;min-width:20px;text-align:center;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#5f5f5f);background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05));border-radius:999px;padding:1px 6px}',
+      '.fc-main{min-width:0;overflow:auto;padding:24px clamp(16px,2.6vw,32px) 64px;scroll-behavior:smooth}',
+      '.fc-main>div{width:100%;max-width:1180px;margin:0 auto}',
+
+      // ---- type scale
+      '.fc-main h2{margin:0;font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.25}',
+      '.fc-main h3{margin:0;font-size:13px;font-weight:600;letter-spacing:-.005em;line-height:1.35}',
+      '.fc-lede{margin:4px 0 20px;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-secondary,#5f5f5f);max-width:74ch}',
+      '.fc-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}',
+      '.fc-title h2{margin:0}',
+      '.fc-crumbs{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f);margin:0 0 10px}',
+      '.fc-crumbs button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}',
+      '.fc-crumbs button:hover{color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-hint{margin:2px 0 12px;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-status{font-size:12px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-mono{font-family:var(--dsh-font-mono,ui-monospace,SFMono-Regular,monospace);font-size:11.5px;letter-spacing:-.01em}',
+      '.fc-num{font-variant-numeric:tabular-nums}',
+      '.fc-nowrap{white-space:nowrap}',
       '.fc-spacer{flex:1}',
-      '.fc-status{font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
-      '.fc-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;line-height:1.65;padding:1px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}',
+
+      // ---- surfaces: hairline + light shadow, never a boxed grid
+      '.fc-card{border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:var(--fc-r-card);background:var(--dsw-alias-bg-base,#fff);padding:2px;margin:0 0 16px;box-shadow:var(--fc-shadow-1)}',
+      '.fc-section{border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:var(--fc-r-card);padding:16px;margin:0 0 16px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-1)}',
+      '.fc-section>header{display:flex;align-items:center;gap:10px;margin:0 0 12px;min-height:24px}',
+      '.fc-section>header h3{margin:0}',
+      '.fc-card-head{display:flex;align-items:center;gap:10px;margin:0 0 10px}',
+      '.fc-card-head h3{margin:0}',
+
+      // ---- controls: one component, whichever wrapper it sits in
+      '.fc-input{font:inherit;font-size:13px;line-height:1.45;height:var(--fc-ctl-h);min-height:var(--fc-ctl-h);padding:0 10px;border-radius:var(--fc-r-ctl);border:1px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;min-width:0;width:100%;transition:border-color .12s ease,box-shadow .12s ease,background .12s ease}',
+      '.fc-input:hover{border-color:var(--dsw-alias-border-l3,#c9c9c9)}',
+      '.fc-input:focus,.fc-input:focus-visible{outline:0;border-color:var(--dsw-alias-state-business-primary,#2f6feb);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 18%,transparent)}',
+      '.fc-input:disabled,.fc-input[readonly]{background:var(--dsw-alias-bg-layer-1,#f7f7f8);color:var(--dsw-alias-label-secondary,#5f5f5f);cursor:default}',
+      'textarea.fc-input{height:auto;min-height:96px;padding:9px 10px;line-height:1.6;resize:vertical}',
+      'select.fc-input{appearance:none;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) calc(50% + 1px),calc(100% - 10px) calc(50% + 1px);background-size:5px 5px,5px 5px;background-repeat:no-repeat}',
+      '.fc-field{display:flex;flex-direction:column;gap:6px;min-width:0}',
+      '.fc-field>span{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-field>.fc-status{font-weight:400;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-field.wide{grid-column:1/-1}',
+      '.fc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:16px 14px}',
+      '.fc-fields.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}',
+      '.fc-fields.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}',
+      '@media (max-width:820px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+      '@media (max-width:560px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:1fr}}',
+      '.fc-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}',
+      '.fc-actions.tight{margin-top:0}',
+      '.fc-inline{display:flex;gap:8px;align-items:center;min-width:0}',
+      '.fc-inline input{flex:1;min-width:0}',
+      '.fc-combo{display:flex;flex:1 1 auto;min-width:0}',
+      '.fc-combo>input{width:100%}',
+
+      // ---- buttons
+      '.fc-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--fc-ctl-h);border:1px solid var(--dsw-alias-border-l2,#dcdcdc);background:var(--dsw-alias-bg-base,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:500;padding:0 12px;border-radius:var(--fc-r-ctl);cursor:pointer;white-space:nowrap;transition:background .12s ease,border-color .12s ease,filter .12s ease}',
+      '.fc-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));border-color:var(--dsw-alias-border-l3,#cfcfcf)}',
+      '.fc-btn.primary{background:var(--dsw-alias-state-business-primary,#2f6feb);border-color:transparent;color:var(--dsw-alias-label-primary-inverted,#fff);box-shadow:var(--fc-shadow-1)}',
+      '.fc-btn.primary:hover{filter:brightness(1.07)}',
+      '.fc-btn.ghost{border-color:transparent;background:none;box-shadow:none;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-btn.ghost:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-btn.danger{color:var(--dsw-alias-state-error-primary,#c0392b)}',
+      '.fc-btn:disabled{opacity:.45;cursor:not-allowed;filter:none}',
+      '.fc-btn:focus-visible,.fc-icon:focus-visible,.fc-nav button:focus-visible,.fc-acc-head:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f6feb);outline-offset:2px}',
+      '.fc-icon{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;border:0;border-radius:7px;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);cursor:pointer;padding:0;transition:background .12s ease,color .12s ease}',
+      '.fc-icon:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.06));color:var(--dsw-alias-label-primary,#1a1a1a)}',
+
+      // ---- pills
+      '.fc-chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;line-height:1.7;padding:1px 9px;border-radius:999px;border:1px solid transparent;white-space:nowrap}',
       '.fc-chip.fc-ok{color:var(--fc-ok-ink);background:var(--fc-ok-soft);border-color:var(--fc-ok-edge)}',
       '.fc-chip.fc-warn{color:var(--fc-warn-ink);background:var(--fc-warn-soft);border-color:var(--fc-warn-edge)}',
       '.fc-chip.fc-error{color:var(--fc-error-ink);background:var(--fc-error-soft);border-color:var(--fc-error-edge)}',
       '.fc-chip.fc-busy{color:var(--fc-busy-ink);background:var(--fc-busy-soft);border-color:var(--fc-busy-edge)}',
       '.fc-chip.fc-idle{color:var(--dsw-alias-label-secondary,#5f5f5f);background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.045));border-color:var(--dsw-alias-border-l2,#e0e0e0)}',
-      '.fc-ok{color:var(--dsw-alias-state-success-primary,#1f8b4c)}',
-      '.fc-warn{color:var(--dsw-alias-state-warn-primary,#b57d10)}',
-      '.fc-error{color:var(--dsw-alias-state-error-primary,#c0392b)}',
-      '.fc-idle{color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
-      '.fc-busy{color:var(--dsw-alias-state-business-primary,#2f6feb)}',
+      '.fc-chipstatic{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,#dedede);background:var(--dsw-alias-bg-base,#fff)}',
+      '.fc-chipstatic button{border:0;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);cursor:pointer;padding:0;display:inline-flex;border-radius:4px}',
+      '.fc-chipstatic button:hover{color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-chiprow{display:flex;flex-wrap:wrap;gap:8px}',
+      '.fc-ok{color:var(--fc-ok-ink)}',
+      '.fc-warn{color:var(--fc-warn-ink)}',
+      '.fc-error{color:var(--fc-error-ink)}',
+      '.fc-idle{color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-busy{color:var(--fc-busy-ink)}',
+
+      // ---- tables: hairline dividers, sticky head, hover
       '.fc-table{width:100%;border-collapse:collapse;font-size:12.5px}',
-      '.fc-table th{text-align:left;font-weight:600;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary,#8a8a8a);padding:6px 8px;border-bottom:1px solid var(--dsw-alias-border-l2,#e6e6e6);white-space:nowrap}',
-      '.fc-table td{padding:8px 8px;border-bottom:1px solid var(--dsw-alias-border-l3,#f0f0f0);vertical-align:middle}',
+      '.fc-table thead th{position:sticky;top:0;z-index:2;text-align:left;font-weight:500;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f);padding:8px;border-bottom:1px solid var(--dsw-alias-border-l2,#e6e6e6);background:var(--dsw-alias-bg-base,#fff);white-space:nowrap}',
+      '.fc-table td{padding:9px 8px;border-bottom:1px solid var(--dsw-alias-border-l3,#f0f0f0);vertical-align:middle}',
+      '.fc-table tbody tr{transition:background .1s ease}',
+      '.fc-table tbody tr:hover td{background:var(--fc-row-hover)}',
       '.fc-table tr:last-child td{border-bottom:0}',
-      '.fc-rows{display:flex;flex-direction:column;gap:1px}',
-      '.fc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:48px;padding:7px 10px;border-radius:8px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background .12s ease,box-shadow .12s ease}',
-      '.fc-row:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.035));box-shadow:inset 2px 0 0 var(--fc-accent)}',
+      '.fc-table td.fc-num,.fc-table .fc-money{font-variant-numeric:tabular-nums;text-align:right}',
+
+      // ---- registers
+      '.fc-rows{display:flex;flex-direction:column}',
+      '.fc-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:52px;padding:8px 12px;border:0;border-radius:8px;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background .1s ease}',
+      '.fc-row+.fc-row{border-top:1px solid var(--dsw-alias-border-l3,#f0f0f0)}',
+      '.fc-row:hover{background:var(--fc-row-hover)}',
+      '.fc-row:hover+.fc-row,.fc-row:hover{border-top-color:transparent}',
       '.fc-row:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f6feb);outline-offset:-2px}',
-      '.fc-row.with-id{grid-template-columns:94px minmax(0,1fr) auto auto}',
+      '.fc-row[aria-selected="true"]{background:var(--fc-accent-soft);box-shadow:inset 2px 0 0 var(--fc-accent)}',
+      '.fc-row.with-id{grid-template-columns:96px minmax(0,1fr) auto auto}',
       '@media (max-width:760px){.fc-row.with-id{grid-template-columns:minmax(0,1fr) auto}.fc-row.with-id .fc-row-id{display:none}}',
       '.fc-row .fc-row-main{min-width:0;display:block}',
-      '.fc-row b{display:block;font-size:13px;font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.fc-row .fc-row-main>span{display:block;margin-top:1px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fc-row b{display:block;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fc-row .fc-row-main>span{display:block;margin-top:1px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.fc-row .fc-actions{display:flex;align-items:center;gap:6px;margin:0;flex-wrap:nowrap}',
       '.fc-row-id{font-family:var(--dsh-font-mono,ui-monospace,SFMono-Regular,monospace);font-size:11px;letter-spacing:-.02em;color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.fc-row-actions{display:flex;gap:2px;align-items:center;opacity:.5;transition:opacity .12s ease}',
+      '.fc-row-actions{display:flex;gap:2px;align-items:center;opacity:.55;transition:opacity .12s ease}',
       '.fc-row:hover .fc-row-actions,.fc-row:focus-within .fc-row-actions{opacity:1}',
-      '.fc-empty{padding:28px 12px;text-align:center;font-size:12.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
-      '.fc-mono{font-family:var(--dsh-font-mono,ui-monospace,SFMono-Regular,monospace);font-size:11.5px;letter-spacing:-.01em}',
-      '.fc-num{font-variant-numeric:tabular-nums}',
-      '.fc-search{display:flex;align-items:center;gap:6px;border:1px solid var(--dsw-alias-border-l2,#dcdcdc);border-radius:7px;padding:0 9px;background:var(--dsw-alias-bg-base,#fff);min-width:200px;transition:border-color .12s ease,box-shadow .12s ease}',
-      '.fc-search:focus-within{border-color:var(--dsw-alias-state-business-primary,#2f6feb);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 16%,transparent)}',
-      '.fc-search input{border:0;background:none;font:inherit;font-size:12.5px;padding:6px 0;width:100%;color:inherit;outline:0}',
-      '.fc-note{border-left:2px solid var(--dsw-alias-border-l2,#e5e5e5);padding:2px 0 2px 11px;margin:0 0 11px}',
-      '.fc-note header{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
-      '.fc-note p{margin:3px 0 0;font-size:13px;white-space:pre-wrap;line-height:1.55}',
-      '.fc-note .fc-icon{width:20px;height:20px}',
+      '.fc-reg-row{grid-template-columns:28px minmax(0,1fr)}',
+      '.fc-avatar{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;background:var(--fc-accent-soft);color:var(--fc-accent-ink);border:1px solid var(--fc-accent-edge)}',
+      '.fc-reg-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;white-space:normal;overflow:visible}',
+      '.fc-tag{font-size:11px;padding:1px 7px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05));color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap;font-variant-numeric:tabular-nums}',
+
+      // ---- empty states and loading
+      '.fc-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 16px;text-align:center;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-empty .fc-empty-icon{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04));color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-empty b{font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary,#1a1a1a)}',
+      '.fc-empty p{margin:0;font-size:12.5px;line-height:1.55;max-width:46ch}',
+      '.fc-skeleton{display:flex;flex-direction:column;gap:8px;padding:8px 0}',
+      '.fc-skeleton span{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)) 25%,var(--dsw-alias-bg-layer-1,#f4f4f5) 37%,var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05)) 63%);background-size:400% 100%;animation:fc-shimmer 1.4s ease-in-out infinite}',
+      '@keyframes fc-shimmer{0%{background-position:100% 50%}100%{background-position:0 50%}}',
+      '@media (prefers-reduced-motion:reduce){.fc-skeleton span{animation:none}}',
+
+      // ---- accordions: detail that starts closed
+      '.fc-acc{border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:var(--fc-r-card);margin:0 0 16px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-1);overflow:hidden}',
+      '.fc-acc-head{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background .12s ease}',
+      '.fc-acc-head:hover{background:var(--fc-row-hover)}',
+      '.fc-acc-head h3{margin:0;font-size:13px;font-weight:600}',
+      '.fc-acc-head .fc-status{font-size:12px}',
+      '.fc-acc-chevron{display:inline-flex;transition:transform .15s ease;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-acc.is-open .fc-acc-chevron{transform:rotate(90deg)}',
+      '.fc-acc-body{padding:0 16px 16px}',
+
+      // ---- search
+      '.fc-search{display:flex;align-items:center;gap:6px;height:var(--fc-ctl-h);border:1px solid var(--dsw-alias-border-l2,#dcdcdc);border-radius:var(--fc-r-ctl);padding:0 10px;background:var(--dsw-alias-bg-base,#fff);min-width:220px;transition:border-color .12s ease,box-shadow .12s ease}',
+      '.fc-search:hover{border-color:var(--dsw-alias-border-l3,#c9c9c9)}',
+      '.fc-search:focus-within{border-color:var(--dsw-alias-state-business-primary,#2f6feb);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 18%,transparent)}',
+      '.fc-search input{border:0;background:none;font:inherit;font-size:12.5px;padding:0;width:100%;color:inherit;outline:0}',
+
+      // ---- notes and time
+      '.fc-note{border-left:2px solid var(--dsw-alias-border-l2,#e5e5e5);padding:2px 0 2px 12px;margin:0 0 12px}',
+      '.fc-note header{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-note p{margin:4px 0 0;font-size:13px;white-space:pre-wrap;line-height:1.6}',
+      '.fc-note .fc-icon{width:22px;height:22px}',
       '.fc-timer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
       '.fc-clock{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}',
+      '.fc-manual{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;align-items:end;padding:12px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,#f7f7f8);margin-top:12px}',
+      '.fc-manual .fc-field>span{font-size:11.5px}',
       '.fc-list{display:flex;flex-direction:column;gap:4px}',
-      '.fc-chiprow{display:flex;flex-wrap:wrap;gap:6px}',
-      '.fc-chipstatic{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,#dedede);background:var(--dsw-alias-bg-base,#fff)}',
-      '.fc-chipstatic button{border:0;background:none;color:var(--dsw-alias-label-tertiary,#8a8a8a);cursor:pointer;padding:0;display:inline-flex}',
-      '.fc-doc{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l3,#f0f0f0);font-size:12.5px}',
+
+      // ---- documents, banners, dialogs
+      '.fc-doc{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l3,#f0f0f0);font-size:12.5px}',
       '.fc-doc:last-child{border-bottom:0}',
-      '.fc-doc b{font-weight:500;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.fc-banner{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b57d10) 30%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b57d10) 8%,transparent);margin:0 0 12px}',
-      '.fc-banner p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-warnings{margin:8px 0 0;padding:8px 11px;border-radius:8px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#b57d10) 8%,transparent);font-size:11.5px;color:var(--dsw-alias-label-secondary,#666)}',
-      '.fc-warnings li{margin:1px 0}',
-      '.fc-toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:7px;z-index:60;max-width:340px}',
-      '.fc-toast{border:1px solid var(--dsw-alias-border-l2,#e2e2e2);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-pop);padding:9px 11px;font-size:12.5px;display:flex;gap:8px;align-items:flex-start}',
+      '.fc-doc b{font-weight:500;font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fc-banner{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;border:1px solid var(--fc-warn-edge);background:var(--fc-warn-soft);margin:0 0 16px}',
+      '.fc-banner p{margin:2px 0 0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-banner b{font-size:12.5px}',
+      '.fc-warnings{margin:8px 0 16px;padding:10px 12px;border-radius:10px;background:var(--fc-warn-soft);border:1px solid var(--fc-warn-edge);font-size:12px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-warnings li{margin:2px 0}',
+      '.fc-toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:360px}',
+      '.fc-toast{border:1px solid var(--dsw-alias-border-l2,#e2e2e2);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-pop);padding:10px 12px;font-size:12.5px;display:flex;gap:8px;align-items:flex-start}',
       '.fc-toast b{display:block;font-weight:600}',
-      '.fc-toast p{margin:1px 0 0;font-size:11.5px;color:var(--dsw-alias-label-secondary,#666);white-space:pre-wrap}',
+      '.fc-toast p{margin:2px 0 0;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:pre-wrap}',
       '.fc-dialog{position:fixed;inset:0;background:rgba(15,18,22,.45);display:flex;align-items:center;justify-content:center;z-index:70;padding:24px}',
-      '.fc-dialog-box{background:var(--dsw-alias-bg-base,#fff);border-radius:12px;width:min(560px,100%);padding:16px;box-shadow:var(--fc-shadow-dialog)}',
-      '.fc-dialog-box h3{margin:0 0 4px;font-size:13.5px}',
+      '.fc-dialog-box{background:var(--dsw-alias-bg-base,#fff);border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:14px;width:min(560px,100%);padding:20px;box-shadow:var(--fc-shadow-dialog)}',
+      '.fc-dialog-box h3{margin:0 0 8px;font-size:15px}',
       '.fc-viewer{position:fixed;inset:0;background:rgba(15,18,22,.6);z-index:80;display:flex;flex-direction:column;padding:18px}',
       '.fc-viewer-bar{display:flex;align-items:center;gap:8px;color:#fff;font-size:12.5px;margin-bottom:8px}',
-      '.fc-viewer iframe{flex:1;width:100%;border:0;border-radius:8px;background:#fff}',
-      '.fc-section{border:1px solid var(--dsw-alias-border-l2,#e6e6e6);border-radius:10px;padding:14px 15px;margin:0 0 14px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-1)}',
-      '.fc-section>header{display:flex;align-items:center;gap:8px;margin:0 0 11px}',
-      '.fc-section>header h3{margin:0}',
-      '.fc-inline{display:flex;gap:6px;align-items:center;min-width:0}',
-      '.fc-inline input{flex:1;min-width:0}',
-      '.fc-db{margin-top:11px;padding-top:11px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6);display:flex;flex-direction:column;gap:9px}',
-      '.fc-password{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:11px;padding-top:11px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6)}',
-      '.fc-probe{display:flex;flex-direction:column;gap:3px;border-radius:8px;padding:9px 11px;font-size:12px;background:var(--dsw-alias-bg-layer-1,#f7f7f8)}',
+      '.fc-viewer iframe{flex:1;width:100%;border:0;border-radius:10px;background:#fff}',
+
+      // ---- setup detail rows
+      '.fc-probe{display:flex;flex-direction:column;gap:4px;border-radius:10px;padding:10px 12px;font-size:12px;background:var(--dsw-alias-bg-layer-1,#f7f7f8)}',
       '.fc-probe.ok{border-left:3px solid var(--dsw-alias-state-success-primary,#2f7d4f)}',
       '.fc-probe.bad{border-left:3px solid var(--dsw-alias-state-error-primary,#b4423a)}',
-      '.fc-probe p{margin:0;color:var(--dsw-alias-label-secondary,#5f6368)}',
-      '.fc-combo{display:flex;flex:1 1 auto;min-width:0}',
-      '.fc-combo>input{width:100%}',
-      '.fc-crumbs{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0 0 7px}',
-      '.fc-crumbs button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:2px}',
-      '.fc-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 4px}',
-      '.fc-title h2{margin:0;font-size:18px}',
-      '.fc-sticky{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base,#fff);padding-bottom:8px}',
-      '.fc-kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12px}',
-      '.fc-kv dt{color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
+      '.fc-probe p{margin:0;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-db{margin-top:12px;padding-top:12px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6);display:flex;flex-direction:column;gap:10px}',
+      '.fc-password{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px dashed var(--dsw-alias-border-l2,#e6e6e6)}',
+      '.fc-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:12px;margin:0}',
+      '.fc-kv dt{color:var(--dsw-alias-label-secondary,#5f5f5f)}',
       '.fc-kv dd{margin:0}',
-      '.fc-split{display:grid;grid-template-columns:minmax(200px,264px) minmax(0,1fr);gap:16px;align-items:start}',
+
+      // ---- layout helpers
+      '.fc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(164px,1fr));gap:12px;margin:0 0 24px}',
+      '.fc-tile{border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:var(--fc-r-card);padding:14px 16px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-1);transition:border-color .12s ease,box-shadow .12s ease}',
+      '.fc-tile:hover{border-color:var(--dsw-alias-border-l2,#dcdcdc);box-shadow:var(--fc-shadow-2)}',
+      '.fc-tile b{display:block;font-size:23px;font-weight:600;line-height:1.15;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
+      '.fc-tile span{display:block;margin-top:4px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+      '.fc-split{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);gap:20px;align-items:start}',
       '.fc-split.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}',
       '@media (max-width:900px){.fc-split{grid-template-columns:1fr}}',
-      '[data-platform="win32"] .fc-top{padding-top:calc(12px + var(--dsh-frame-top-clearance,0px))}',
-      '.fc-page,.fc-page *{box-sizing:border-box}',
-      '.fc-main>div{width:100%;max-width:1180px;margin:0 auto}',
-      '.fc-fields.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}',
-      '.fc-fields.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}',
-      '@media (max-width:820px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}}',
-      '@media (max-width:560px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:1fr}}',
-      '.fc-main textarea{width:100%;min-height:72px;resize:vertical}',
-      '.fc-reg-row{grid-template-columns:26px minmax(0,1fr)}',
-      '.fc-avatar{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;background:var(--fc-accent-soft);color:var(--fc-accent-ink);border:1px solid var(--fc-accent-edge)}',
-      '.fc-reg-meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px;white-space:normal;overflow:visible}',
-      '.fc-tag{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05));color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap}',
-      '.fc-btn:focus-visible,.fc-icon:focus-visible,.fc-nav button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f6feb);outline-offset:2px}',
-      '.fc-row[aria-selected="true"]{background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.05));box-shadow:inset 2px 0 0 var(--fc-accent)}',
-      '@media (min-width:1440px){.fc-main{padding-left:34px;padding-right:34px}}',
+      '.fc-sticky{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base,#fff);padding-bottom:8px}',
+      '@media (min-width:1440px){.fc-main{padding-left:36px;padding-right:36px}}',
       '@media (max-width:520px){.fc-main{padding:16px 12px 56px}.fc-tiles{grid-template-columns:1fr 1fr}}',
-      '@media (prefers-reduced-motion:reduce){.fc-btn,.fc-row,.fc-nav button,.fc-icon{transition:none}}'
+
+      // ---- save bar
+      '.fc-savebar{position:sticky;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0 0 16px;border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:var(--fc-shadow-bar)}',
+      '.fc-savebar.is-dirty{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 40%,var(--dsw-alias-border-l2,#e6e6e6));box-shadow:var(--fc-shadow-bar),0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#2f6feb) 12%,transparent)}'
     ].join('\n')
 
     /* ---------------------------------------------------------------- routes */
@@ -633,6 +809,7 @@ window.__ModuleLoader__.load({
       x: 'M6 6l12 12M18 6 6 18',
       check: 'M4 12.5 9 18 20 6',
       chevronLeft: 'M15 5l-7 7 7 7',
+      chevronRight: 'M9 5l7 7-7 7',
       folder: 'M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z',
       download: 'M12 4v11m0 0 4-4m-4 4-4-4M4 19h16',
       alert: 'M12 4 2.5 20h19ZM12 10v4m0 3h.01',
@@ -700,6 +877,9 @@ window.__ModuleLoader__.load({
       // into the record. Nothing here is worth autofilling.
       return h('input', {
         type, value: value ?? '', placeholder, autoComplete: 'off', ...rest,
+        // One control definition for the whole hub: the look never depends on
+        // which card a box happens to sit in.
+        className: `fc-input${rest.className ? ` ${rest.className}` : ''}`,
         onChange: event => onChange(event.target.value)
       })
     }
@@ -707,6 +887,7 @@ window.__ModuleLoader__.load({
     function TextArea({ value, onChange, placeholder, rows = 4 }) {
       return h('textarea', {
         value: value ?? '', rows, placeholder, autoComplete: 'off',
+        className: 'fc-input',
         onChange: event => onChange(event.target.value)
       })
     }
@@ -722,6 +903,7 @@ window.__ModuleLoader__.load({
           value: value ?? '',
           placeholder,
           autoComplete: 'off',
+          className: 'fc-input',
           list: options?.length ? listId : undefined,
           onChange: event => onChange(event.target.value)
         }),
@@ -730,17 +912,73 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function Select({ value, onChange, options, blank }) {
+    function Select({ value, onChange, options, blank, addLabel }) {
       // A record can carry a value that is no longer on the list (an old
       // service type, a type deleted from the setup sheet). Without an option
       // for it the control silently shows the blank one.
       const current = value === undefined || value === null ? '' : String(value)
-      const list = options.map(option => ({ value: String(option.value ?? option), label: option.label ?? option }))
+      const list = (options ?? []).map(option => ({ value: String(option.value ?? option), label: option.label ?? option }))
       const missing = current && !list.some(option => option.value === current)
       if (missing) list.unshift({ value: current, label: current })
-      return h('select', { value: current, onChange: event => onChange(event.target.value) },
+      // The add-new row is last, where a person looks after reading the list and
+      // not finding what they need.
+      if (addLabel) list.push({ value: ADD_NEW, label: `+ ${addLabel}` })
+      return h('select', {
+        className: 'fc-input', value: current,
+        onChange: event => onChange(event.target.value)
+      },
         blank === undefined ? null : h('option', { value: '' }, blank),
         list.map(option => h('option', { key: option.value, value: option.value }, option.label)))
+    }
+
+    /**
+     * A dropdown that can grow without leaving the form.
+     *
+     * Choosing the add-new row swaps the control for one text box: type the
+     * name, press Add, and the value is created, selected and the list refreshed
+     * — the rest of the record is untouched. A name that is already on the list
+     * (in any spelling) selects that entry instead of creating a second one.
+     */
+    function Picklist({ value, onChange, options, blank, addLabel, onCreate, disabled }) {
+      const [adding, setAdding] = useState(false)
+      const [typed, setTyped] = useState('')
+      const [busy, setBusy] = useState(false)
+      const list = options ?? []
+
+      const commit = async () => {
+        const picked = resolvePick(list, typed)
+        if (!picked.ok) return
+        setBusy(true)
+        try {
+          if (picked.created && onCreate) await onCreate(picked.value)
+          onChange(picked.value)
+          setAdding(false)
+          setTyped('')
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (!adding) {
+        return h(Select, {
+          value, options: list, blank, addLabel: addLabel ?? t('common.addNew'), disabled,
+          onChange: next => {
+            if (next === ADD_NEW) setAdding(true)
+            else onChange(next)
+          }
+        })
+      }
+      return h('span', { className: 'fc-inline' },
+        h('input', {
+          className: 'fc-input', value: typed, autoFocus: true, placeholder: addLabel ?? t('common.addNew'),
+          onChange: event => setTyped(event.target.value),
+          onKeyDown: event => {
+            if (event.key === 'Enter') { event.preventDefault(); commit() }
+            if (event.key === 'Escape') { setAdding(false); setTyped('') }
+          }
+        }),
+        h(Button, { kind: 'primary', disabled: busy || !typed.trim(), onClick: commit }, t('common.add')),
+        h(IconButton, { name: 'x', label: t('common.cancel'), onClick: () => { setAdding(false); setTyped('') } }))
     }
 
     function Empty({ children }) {
@@ -758,6 +996,45 @@ window.__ModuleLoader__.load({
       return h('ul', { className: 'fc-warnings' }, items.map((item, index) => h('li', { key: index }, item)))
     }
 
+
+    /**
+     * A section whose detail starts closed.
+     *
+     * Used where the content is reassurance rather than the thing you opened the
+     * page to do — a dependency report you read once, the folders data lives in.
+     * The summary line stays visible so a problem is never hidden behind a
+     * disclosure.
+     */
+    function Accordion({ id, title, summary, tone, open, onToggle, actions, children }) {
+      return h('section', { className: `fc-acc${open ? ' is-open' : ''}` },
+        h('button', {
+          type: 'button', className: 'fc-acc-head', 'aria-expanded': open ? 'true' : 'false',
+          'aria-controls': `fc-acc-${id}`,
+          onClick: () => onToggle(id)
+        },
+          h('span', { className: 'fc-acc-chevron' }, h(Icon, { name: 'chevronRight', size: 14 })),
+          h('h3', null, title),
+          summary ? h('span', { className: `fc-chip ${tone ?? 'fc-idle'}` }, summary) : null,
+          h('span', { className: 'fc-spacer' }),
+          actions ?? null),
+        open ? h('div', { className: 'fc-acc-body', id: `fc-acc-${id}` }, children) : null)
+    }
+
+    /** A list with nothing in it: say what it is, and what to do about it. */
+    function EmptyState({ icon = 'list', title, body, action }) {
+      return h('div', { className: 'fc-empty' },
+        h('span', { className: 'fc-empty-icon' }, h(Icon, { name: icon, size: 18 })),
+        title ? h('b', null, title) : null,
+        body ? h('p', null, body) : null,
+        action ? h('div', { className: 'fc-actions', style: { justifyContent: 'center' } }, action) : null)
+    }
+
+    /** The shape of a list while it loads, so the page never looks broken. */
+    function Skeleton({ rows = 3, wide = 100 }) {
+      return h('div', { className: 'fc-skeleton', 'aria-hidden': 'true' },
+        Array.from({ length: rows }, (unused, index) =>
+          h('span', { key: index, style: { width: `${wide - index * 12}%` } })))
+    }
 
     /* --------------------------------------------------------------- hooks */
 
@@ -1095,6 +1372,16 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const addServiceType = async name => {
+        try {
+          await api(ROUTES.lookups, { method: 'POST', body: { domain: 'service_type', value: name } })
+          bump()
+          toast.push({ title: fill(t('common.added'), { name }) })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
       const remove = async id => {
         try {
           const payload = await api(ROUTES.delete, { method: 'POST', body: { kind: 'calls', id } })
@@ -1135,17 +1422,18 @@ window.__ModuleLoader__.load({
             h(Field, { label: t('calls.site') },
               h(TextInput, { value: draft.site, onChange: value => setDraft(current => ({ ...current, site: value })) })),
             h(Field, { label: t('calls.serviceType') },
-              h(Select, {
+              h(Picklist, {
                 value: draft.serviceType,
                 onChange: value => setDraft(current => ({ ...current, serviceType: value })),
                 blank: t('common.none'),
-                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
+                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label })),
+                onCreate: addServiceType
               }))),
           h('datalist', { id: 'fc-customers' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
           h('div', { className: 'fc-actions' },
             h(Button, { kind: 'primary', disabled: busy, onClick: create }, busy ? t('common.loading') : t('common.create')),
             h(Button, { kind: 'ghost', onClick: () => setCreating(false) }, t('common.cancel')))) : null,
-        list.loading ? h('p', { className: 'fc-status' }, t('common.loading'))
+        list.loading ? h(Skeleton, { rows: 4 })
           : list.error ? h(Banner, { title: t('common.error') }, list.error.message)
             : records.length ? h('div', { className: 'fc-card', style: { padding: '6px 7px' } },
               h('div', { className: 'fc-rows' }, records.map(record =>
@@ -1167,10 +1455,12 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'fc-actions tight' },
                     h(Chip, { state: record.status }),
                     h(RecordActions, { kind: 'calls', id: record.id, onOpen: open, onRename: setRenaming, onDelete: remove }))))))
-              : h('div', { className: 'fc-empty' },
-                h('p', { style: { margin: '0 0 3px', fontWeight: '600', color: 'var(--dsw-alias-label-primary)' } }, t('calls.emptyTitle')),
-                h('p', { style: { margin: '0 0 12px' } }, t('calls.emptyBody')),
-                h(Button, { kind: 'primary', icon: 'plus', onClick: () => setCreating(true) }, t('calls.new'))),
+              : h(EmptyState, {
+                icon: 'wrench',
+                title: t('calls.emptyTitle'),
+                body: t('calls.emptyBody'),
+                action: h(Button, { kind: 'primary', icon: 'plus', onClick: () => setCreating(true) }, t('calls.new'))
+              }),
         renaming ? h(RenameDialog, {
           kind: 'calls',
           id: renaming,
@@ -1205,10 +1495,15 @@ window.__ModuleLoader__.load({
         h(TextInput, { value, onChange: setValue, autoFocus: true, onKeyDown: event => { if (event.key === 'Enter') submit() } })))
     }
 
-    function TimerPanel({ record, state, toast, reload }) {
-      const [category, setCategory] = useState(record.timer?.category ?? state?.timeCategories?.[0]?.id ?? '')
+function TimerPanel({ record, state, toast, reload }) {
+      const categories = state?.timeCategories ?? []
+      const [category, setCategory] = useState(record.timer?.category ?? categories[0]?.id ?? '')
       const [now, setNow] = useState(Date.now())
       const running = Boolean(record.timer?.startedAtMs)
+
+      const blankForm = () => ({ index: null, date: todayValue(), start: '', end: '', category: '', notes: '' })
+      const [form, setForm] = useState(blankForm)
+      const [busy, setBusy] = useState(false)
 
       useEffect(() => {
         if (!running) return undefined
@@ -1226,10 +1521,81 @@ window.__ModuleLoader__.load({
       }
 
       const entries = record.timeEntries ?? []
-      // The table renders the dropdown's label, not the stored slug.
-      const categoryLabel = id => (state?.timeCategories ?? []).find(entry => entry.id === id)?.label ?? id
-      const total = entries.reduce((sum, entry) => sum + (Number(entry.endedAtMs) - Number(entry.startedAtMs) || 0), 0) / MINUTE
+      const categoryLabel = id => categories.find(entry => entry.id === id)?.label ?? id
+
+      // A forgotten start is the reason this form exists: date, in, out, Add.
+      // The end may be earlier than the start — that is a night call, not input
+      // to reject — so the arithmetic lives on the Host, where the record is.
+      const submitManual = async () => {
+        setBusy(true)
+        try {
+          await api(ROUTES.timer, {
+            method: 'POST',
+            body: {
+              kind: 'call',
+              id: record.id,
+              action: 'manual',
+              index: form.index,
+              date: form.date,
+              start: form.start,
+              end: form.end,
+              category: form.category || category || categories[0]?.id || '',
+              notes: form.notes
+            }
+          })
+          const wasEditing = form.index !== null
+          setForm(blankForm())
+          await reload()
+          toast.push({ title: wasEditing ? t('calls.timeUpdated') : t('calls.timeAdded') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const removeEntry = async index => {
+        try {
+          await api(ROUTES.timer, { method: 'POST', body: { kind: 'call', id: record.id, action: 'entry-delete', index } })
+          if (form.index === index) setForm(blankForm())
+          await reload()
+          toast.push({ title: t('calls.timeDeleted') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      const editEntry = (entry, index) => {
+        const began = stampFields(entry.startedAtMs)
+        const finished = stampFields(entry.endedAtMs)
+        setForm({ index, date: began.date, start: began.time, end: finished.time, category: entry.category, notes: entry.notes ?? '' })
+      }
+
+      const addCategory = async name => {
+        try {
+          await api(ROUTES.lookups, { method: 'POST', body: { domain: 'time_category', value: name } })
+          toast.push({ title: fill(t('common.added'), { name }) })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      // The same reading the Host applies, shown before it is saved: an end at
+      // or before the start runs past midnight.
+      const preview = (() => {
+        if (!form.start || !form.end) return '—'
+        const minutes = value => {
+          const [hours, mins] = String(value).split(':').map(Number)
+          return (hours * 60) + mins
+        }
+        let span = minutes(form.end) - minutes(form.start)
+        if (span <= 0) span += 24 * 60
+        return formatMinutes(span)
+      })()
+
+      const total = sumMinutes(entries)
       const live = running ? Math.max(0, now - record.timer.startedAtMs) / MINUTE : 0
+      const canSubmit = Boolean(form.date && form.start && form.end) && !busy
 
       return h('div', null,
         h('div', { className: 'fc-timer' },
@@ -1239,29 +1605,65 @@ window.__ModuleLoader__.load({
           running
             ? h(Button, { kind: 'primary', icon: 'stop', onClick: () => send('stop') }, t('calls.timerStop'))
             : h(Button, { icon: 'play', onClick: () => send('start') }, t('calls.timerStart')),
-          h('span', { className: 'fc-field', style: { minWidth: '160px' } },
+          h('span', { className: 'fc-field', style: { minWidth: '170px' } },
             h(Select, {
               value: running ? record.timer.category : category,
-              onChange: value => setCategory(value),
-              options: (state?.timeCategories ?? []).map(entry => ({ value: entry.id, label: entry.label }))
+              onChange: setCategory,
+              options: categories.map(entry => ({ value: entry.id, label: entry.label }))
             })),
           h('span', { className: 'fc-spacer' }),
-          h('span', { className: 'fc-status' }, `${t('calls.total')}: ${formatMinutes(total + (running ? live : 0))}`)),
-        entries.length ? h('table', { className: 'fc-table', style: { marginTop: '10px' } },
+          h('span', { className: 'fc-status' }, `${t('calls.total')}: `),
+          h('b', { className: 'fc-num', style: { fontSize: '13px' } }, formatMinutes(total + (running ? live : 0)))),
+
+        h('div', { className: 'fc-manual' },
+          h('div', { style: { gridColumn: '1 / -1' } },
+            h('h3', null, form.index === null ? t('calls.timeManual') : t('calls.entryEdit')),
+            h('p', { className: 'fc-hint', style: { margin: '2px 0 0' } }, t('calls.timeManualHint'))),
+          h(Field, { label: t('calls.timeDate') },
+            h(TextInput, { type: 'date', value: form.date, onChange: value => setForm(current => ({ ...current, date: value })) })),
+          h(Field, { label: t('calls.timeStart') },
+            h(TextInput, { type: 'time', value: form.start, onChange: value => setForm(current => ({ ...current, start: value })) })),
+          h(Field, { label: t('calls.timeEnd') },
+            h(TextInput, { type: 'time', value: form.end, onChange: value => setForm(current => ({ ...current, end: value })) })),
+          h(Field, { label: t('calls.category') },
+            h(Picklist, {
+              value: form.category || category,
+              options: categories.map(entry => ({ value: entry.id, label: entry.label })),
+              onChange: value => setForm(current => ({ ...current, category: value })),
+              onCreate: addCategory
+            })),
+          h('div', { className: 'fc-field' },
+            h('span', null, t('calls.entryDuration')),
+            h('b', { className: 'fc-num', style: { fontSize: '13px', lineHeight: '32px' } }, preview)),
+          h('div', { className: 'fc-actions', style: { marginTop: 0 } },
+            h(Button, { kind: 'primary', icon: form.index === null ? 'plus' : 'check', disabled: !canSubmit, onClick: submitManual },
+              busy ? t('common.saving') : (form.index === null ? t('calls.timeAdd') : t('calls.timeUpdate'))),
+            form.index === null ? null : h(Button, { kind: 'ghost', onClick: () => setForm(blankForm()) }, t('common.cancel')))),
+
+        entries.length ? h('table', { className: 'fc-table', style: { marginTop: '12px' } },
           h('thead', null, h('tr', null,
+            h('th', null, t('calls.entryWhen')),
             h('th', null, t('calls.category')),
             h('th', null, t('calls.billable')),
-            h('th', null, 'Start'),
-            h('th', null, t('calls.total')))),
-          h('tbody', null, entries.map(entry => h('tr', { key: entry.id },
+            h('th', { className: 'fc-num' }, t('calls.entryDuration')),
+            h('th', null, ''))),
+          h('tbody', null, entries.map((entry, index) => h('tr', { key: entry.id ?? index },
+            h('td', { className: 'fc-nowrap fc-num' }, formatStamp(entry.startedAt)),
             h('td', null, categoryLabel(entry.category)),
-            h('td', null, entry.billable ? h('span', { className: 'fc-ok' }, t('calls.billable')) : h('span', { className: 'fc-idle' }, t('calls.nonBillable'))),
-            h('td', { className: 'fc-nowrap' }, formatStamp(entry.startedAt)),
-            h('td', { className: 'fc-num' }, formatMinutes((entry.endedAtMs - entry.startedAtMs) / MINUTE))))))
-          : h('p', { className: 'fc-hint', style: { marginTop: '8px' } }, t('calls.noEntries')))
-    }
-
-    function NotesPanel({ record, toast, reload }) {
+            h('td', null, entry.billable
+              ? h('span', { className: 'fc-chip fc-ok' }, t('calls.billable'))
+              : h('span', { className: 'fc-chip fc-idle' }, t('calls.nonBillable'))),
+            h('td', { className: 'fc-num' }, formatMinutes((entry.endedAtMs - entry.startedAtMs) / MINUTE)),
+            h('td', { style: { width: '76px' } },
+              h('span', { className: 'fc-inline', style: { justifyContent: 'flex-end' } },
+                h(IconButton, { name: 'pencil', label: t('calls.entryEdit'), onClick: () => editEntry(entry, index) }),
+                h(IconButton, { name: 'trash', label: t('calls.entryDelete'), tone: 'fc-error', onClick: () => removeEntry(index) })))))))
+          : h(EmptyState, {
+            icon: 'clock',
+            title: t('calls.entriesEmptyTitle'),
+            body: t('calls.entriesEmptyBody')
+          }))
+    }    function NotesPanel({ record, toast, reload }) {
       const [text, setText] = useState('')
       const [busy, setBusy] = useState(false)
       const add = async () => {
@@ -1373,6 +1775,18 @@ window.__ModuleLoader__.load({
       // database row carried, so never assume an array.
       const setDates = value => set('serviceDates', toDateList(value))
 
+      // Adding a service type from inside the call: the list learns the value and
+      // the call keeps it, without a trip through Setup.
+      const addServiceType = async name => {
+        try {
+          await api(ROUTES.lookups, { method: 'POST', body: { domain: 'service_type', value: name } })
+          bump()
+          toast.push({ title: fill(t('common.added'), { name }) })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
       const report = async () => {
         setBusy('report')
         try {
@@ -1422,11 +1836,12 @@ window.__ModuleLoader__.load({
             h(Field, { label: t('calls.contact') }, h(TextInput, { value: record.contact, onChange: value => set('contact', value) })),
             h(Field, { label: t('calls.technician') }, h(TextInput, { value: record.technician, onChange: value => set('technician', value) })),
             h(Field, { label: t('calls.serviceType') },
-              h(Select, {
+              h(Picklist, {
                 value: record.serviceType,
                 onChange: value => set('serviceType', value),
                 blank: t('common.none'),
-                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
+                options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label })),
+                onCreate: addServiceType
               })),
             h(Field, { label: t('calls.status') },
               h(Select, {
@@ -1556,7 +1971,7 @@ window.__ModuleLoader__.load({
             }, busy ? t('quotes.drafting') : t('quotes.draft')),
             h(Button, { disabled: busy || !draft.customer.trim(), onClick: () => create(false) }, t('common.create')),
             h(Button, { kind: 'ghost', onClick: () => setCreating(false) }, t('common.cancel')))) : null,
-        list.loading ? h('p', { className: 'fc-status' }, t('common.loading'))
+        list.loading ? h(Skeleton, { rows: 4 })
           : list.error ? h(Banner, { title: t('common.error') }, list.error.message)
             : records.length ? h('div', { className: 'fc-card', style: { padding: '6px 7px' } },
               h('div', { className: 'fc-rows' }, records.map(record =>
@@ -1762,7 +2177,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fc-actions', style: { marginBottom: '12px' } },
           h(SearchBox, { value: query, onChange: setQuery }),
           h('span', { className: 'fc-spacer' }),
-          h(Button, { icon: 'plus', onClick: create }, t('customers.new'))),
+          h(Button, { kind: 'primary', icon: 'plus', onClick: create }, t('customers.new'))),
         h('div', { className: 'fc-split' },
           h('div', null, customers.length ? h('div', { className: 'fc-card', style: { padding: '6px 7px' } },
             h('div', { className: 'fc-rows' }, customers.map(customer => h('button', {
@@ -1778,26 +2193,34 @@ window.__ModuleLoader__.load({
                   customer.paymentTerms ? h('span', { className: 'fc-tag' }, customer.paymentTerms) : null,
                   customer.city ? h('span', { className: 'fc-tag' }, [customer.city, customer.state].filter(Boolean).join(', ')) : null,
                   h('span', { className: 'fc-tag' }, countOf(customer.callCount ?? 0, 'call'))))))))
-            : h(Empty, null, t('customers.empty'))),
+            : h(EmptyState, { icon: 'users', title: t('customers.title'), body: t('customers.empty'), action: h(Button, { icon: 'plus', onClick: create }, t('customers.new')) })),
           current ? h(CustomerDetail, {
             customer: current,
             toast,
             save,
             bump,
+            state,
             // The customer is gone: clear the selection and reload the list,
             // so the pane does not keep a dead row on screen.
             onDeleted: () => { setSelected(null); bump() }
-          }) : h(Empty, null, t('customers.select'))))
+          }) : h(EmptyState, { icon: 'users', body: t('customers.select') })))
     }
 
-    function CustomerDetail({ customer, toast, save, bump, onDeleted }) {
+function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
       const [contacts, setContacts] = useState([])
-      const [draft, setDraft] = useState({ name: '', role: '', email: '', phone: '' })
+      const blankDraft = () => ({ firstName: '', lastName: '', role: '', email: '', phone: '' })
+      const [draft, setDraft] = useState(blankDraft)
+      const [editing, setEditing] = useState(null)
       // One confirmation dialog at a time: the customer, or one of its
       // contacts. The Host refuses when a record still names the row — this
       // only asks first, so the refusal is a sentence rather than a surprise.
       const [pending, setPending] = useState(null)
       const [busy, setBusy] = useState(false)
+      // The address parts are a detail of the record, not the thing you open a
+      // customer to change; they start folded away.
+      const [disc, setDisc] = useState(() => initialDisclosure(['address']))
+
+      const roles = (state?.lookups?.contact_role ?? []).map(entry => ({ value: entry.value, label: entry.label }))
 
       const loadContacts = useCallback(async () => {
         try {
@@ -1810,13 +2233,40 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { loadContacts() }, [loadContacts])
 
-      const add = async () => {
-        if (!draft.name.trim()) return
+      const submitContact = async () => {
+        const contact = { ...draft, customerId: customer.id }
+        if (!(draft.firstName.trim() || draft.lastName.trim())) return
         try {
-          await api(ROUTES.contacts, { method: 'POST', body: { contact: { ...draft, customerId: customer.id } } })
-          setDraft({ name: '', role: '', email: '', phone: '' })
+          if (editing) await api(ROUTES.contacts, { method: 'POST', body: { action: 'update', id: editing, contact } })
+          else await api(ROUTES.contacts, { method: 'POST', body: { contact } })
+          setDraft(blankDraft())
+          setEditing(null)
           await loadContacts()
           bump()
+          toast.push({ title: editing ? t('customers.contactSaved') : t('customers.contactSaved') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      const editContact = contact => {
+        setEditing(contact.id)
+        setDraft({
+          firstName: contact.firstName ?? '',
+          lastName: contact.lastName ?? '',
+          role: contact.role ?? '',
+          email: contact.email ?? '',
+          phone: contact.phone ?? ''
+        })
+      }
+
+      // A role typed into the picklist is a list entry like any other: it is
+      // created on the spot so the contact can carry it immediately.
+      const addRole = async name => {
+        try {
+          await api(ROUTES.lookups, { method: 'POST', body: { domain: 'contact_role', value: name } })
+          bump()
+          toast.push({ title: fill(t('common.added'), { name }) })
         } catch (caught) {
           toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         }
@@ -1855,7 +2305,6 @@ window.__ModuleLoader__.load({
 
       const set = (key, value) => save(customer.id, { ...customer, [key]: value })
       const used = (customer.callCount ?? 0) + (customer.quoteCount ?? 0)
-      // "1 quote and 2 service calls", never "1 quote(s)".
       const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
       const blocked = [
         customer.callCount ? plural(customer.callCount, 'service call', 'service calls') : null,
@@ -1884,8 +2333,11 @@ window.__ModuleLoader__.load({
             h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: () => remove(pending.contact) }, t('common.delete'))
           ]
         }, h('p', null, t('customers.contactDeleteBody'))) : null,
+
         h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, customer.name), h('span', { className: 'fc-spacer' }),
+          h('header', null, h('h3', null, customer.name),
+            customer.csdNumber ? h('span', { className: 'fc-tag' }, `CSD ${customer.csdNumber}`) : null,
+            h('span', { className: 'fc-spacer' }),
             h(Button, { kind: 'ghost', icon: 'trash', onClick: () => setPending({ kind: 'customer' }) }, t('customers.delete'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('customers.name'), wide: true }, h(TextInput, { value: customer.name, onChange: value => set('name', value) }))),
@@ -1893,6 +2345,19 @@ window.__ModuleLoader__.load({
             h(Field, { label: t('customers.shortName') }, h(TextInput, { value: customer.code, onChange: value => set('code', value) })),
             h(Field, { label: t('customers.csdNumber') }, h(TextInput, { value: customer.csdNumber, onChange: value => set('csdNumber', value) })),
             h(Field, { label: t('customers.paymentTerms') }, h(TextInput, { value: customer.paymentTerms, onChange: value => set('paymentTerms', value) }))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('customers.notes'), wide: true }, h(TextArea, { rows: 3, value: customer.notes, onChange: value => set('notes', value) }))),
+          h('div', { className: 'fc-actions' },
+            h('span', { className: 'fc-status' }, `${customer.callCount ?? 0} ${t('customers.calls').toLowerCase()} · ${customer.quoteCount ?? 0} ${t('customers.quotes').toLowerCase()}`))),
+
+        h(Accordion, {
+          id: 'address',
+          title: t('customers.addressDetails'),
+          summary: customer.city || null,
+          tone: 'fc-idle',
+          open: isOpen(disc, 'address'),
+          onToggle: id => setDisc(current => toggleDisclosure(current, id))
+        },
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('customers.addressLine1'), wide: true }, h(TextInput, { value: customer.addressLine1, onChange: value => set('addressLine1', value) })),
             h(Field, { label: t('customers.addressLine2'), wide: true }, h(TextInput, { value: customer.addressLine2, onChange: value => set('addressLine2', value) }))),
@@ -1902,12 +2367,12 @@ window.__ModuleLoader__.load({
             h(Field, { label: t('customers.zip') }, h(TextInput, { value: customer.zip, onChange: value => set('zip', value) })),
             h(Field, { label: t('customers.country') }, h(TextInput, { value: customer.country, onChange: value => set('country', value) }))),
           h('div', { className: 'fc-fields' },
-            h(Field, { label: t('customers.address'), wide: true, hint: t('customers.addressHint') }, h(TextInput, { value: customer.address, readOnly: true })),
-            h(Field, { label: t('customers.notes'), wide: true }, h(TextArea, { rows: 3, value: customer.notes, onChange: value => set('notes', value) }))),
-          h('div', { className: 'fc-actions' },
-            h('span', { className: 'fc-status' }, `${customer.callCount ?? 0} ${t('customers.calls').toLowerCase()} · ${customer.quoteCount ?? 0} ${t('customers.quotes').toLowerCase()}`))),
+            h(Field, { label: t('customers.address'), wide: true, hint: t('customers.addressHint') },
+              h(TextInput, { value: customer.address, readOnly: true })))),
+
         h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, t('customers.contacts'))),
+          h('header', null, h('h3', null, t('customers.contacts')), h('span', { className: 'fc-spacer' }),
+            h('span', { className: 'fc-status' }, contacts.length ? String(contacts.length) : '')),
           contacts.length ? h('table', { className: 'fc-table' },
             h('thead', null, h('tr', null,
               h('th', null, t('customers.contactName')),
@@ -1916,22 +2381,48 @@ window.__ModuleLoader__.load({
               h('th', null, t('customers.contactPhone')),
               h('th', null, ''))),
             h('tbody', null, contacts.map(contact => h('tr', { key: contact.id },
-              h('td', null, contact.name),
-              h('td', null, contact.role),
+              h('td', null, h('b', { style: { fontWeight: 500 } }, contact.name)),
+              h('td', null, contact.role ? h('span', { className: 'fc-chip fc-idle' }, contact.role) : ''),
               h('td', null, contact.email),
               h('td', null, contact.phone),
-              h('td', null, h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => setPending({ kind: 'contact', contact }) }))))))
-            : h('p', { className: 'fc-hint' }, t('customers.noContacts')),
-          h('div', { className: 'fc-fields', style: { marginTop: '8px' } },
-            h(Field, { label: t('customers.contactName') }, h(TextInput, { value: draft.name, onChange: value => setDraft(current => ({ ...current, name: value })) })),
-            h(Field, { label: t('customers.contactRole') }, h(TextInput, { value: draft.role, onChange: value => setDraft(current => ({ ...current, role: value })) })),
-            h(Field, { label: t('customers.contactEmail') }, h(TextInput, { value: draft.email, onChange: value => setDraft(current => ({ ...current, email: value })) })),
-            h(Field, { label: t('customers.contactPhone') }, h(TextInput, { value: draft.phone, onChange: value => setDraft(current => ({ ...current, phone: value })) }))),
+              h('td', null, h('span', { className: 'fc-inline', style: { justifyContent: 'flex-end' } },
+                h(IconButton, { name: 'pencil', label: t('customers.contactEdit'), onClick: () => editContact(contact) }),
+                h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => setPending({ kind: 'contact', contact }) })))))))
+            : h(EmptyState, {
+              icon: 'users',
+              title: t('customers.noContactsTitle'),
+              body: t('customers.noContacts'),
+              action: h(Button, {
+                icon: 'plus',
+                onClick: () => document.getElementById('fc-contact-first')?.focus()
+              }, t('customers.addContact'))
+            }),
+          h('div', { className: 'fc-fields', style: { marginTop: '12px' } },
+            h(Field, { label: t('customers.firstName') },
+              h(TextInput, { id: 'fc-contact-first', value: draft.firstName, onChange: value => setDraft(current => ({ ...current, firstName: value })) })),
+            h(Field, { label: t('customers.lastName') },
+              h(TextInput, { value: draft.lastName, onChange: value => setDraft(current => ({ ...current, lastName: value })) })),
+            h(Field, { label: t('customers.contactRole') },
+              h(Picklist, {
+                value: draft.role,
+                options: roles,
+                blank: t('common.none'),
+                onChange: value => setDraft(current => ({ ...current, role: value })),
+                onCreate: addRole
+              })),
+            h(Field, { label: t('customers.contactEmail') },
+              h(TextInput, { value: draft.email, onChange: value => setDraft(current => ({ ...current, email: value })) })),
+            h(Field, { label: t('customers.contactPhone') },
+              h(TextInput, { value: draft.phone, onChange: value => setDraft(current => ({ ...current, phone: value })) }))),
           h('div', { className: 'fc-actions' },
-            h(Button, { icon: 'plus', disabled: !draft.name.trim(), onClick: add }, t('customers.addContact')))))
-    }
-
-    /* ---------------------------------------------------------------- lists */
+            h(Button, {
+              kind: 'primary',
+              icon: editing ? 'check' : 'plus',
+              disabled: !(draft.firstName.trim() || draft.lastName.trim()),
+              onClick: submitContact
+            }, editing ? t('common.save') : t('customers.addContact')),
+            editing ? h(Button, { kind: 'ghost', onClick: () => { setEditing(null); setDraft(blankDraft()) } }, t('customers.contactCancel')) : null)))
+    }    /* ---------------------------------------------------------------- lists */
 
     function ListsView({ state, toast, revision, bump }) {
       const lookups = state?.lookups ?? {}
@@ -1950,7 +2441,8 @@ window.__ModuleLoader__.load({
       const domains = [
         ['service_type', t('lists.serviceType')],
         ['quote_type', t('lists.quoteType')],
-        ['time_category', t('lists.timeCategory')]
+        ['time_category', t('lists.timeCategory')],
+        ['contact_role', t('lists.contactRole')]
       ]
 
       return h('div', null,
@@ -2030,6 +2522,10 @@ window.__ModuleLoader__.load({
       // The last exchange this page knows about: the state's copy on load, then
       // whatever the last press of "Sync now" answered.
       const [lastSync, setLastSync] = useState(null)
+      // Both of these are detail: the dependency report you read once, and where
+      // the files live. They start folded so the settings you came to change are
+      // the first thing on the page.
+      const [disc, setDisc] = useState(() => initialDisclosure(['dependencies', 'paths']))
 
       useEffect(() => {
         if (state?.settings && !form) setForm({ ...state.settings })
@@ -2395,9 +2891,21 @@ window.__ModuleLoader__.load({
         h('p', { className: 'fc-lede' }, t('setup.hint')),
         diagnostics.value?.features?.llm === false
           ? h(Banner, { title: t('setup.noModel'), children: t('setup.noModelBody') }) : null,
-        h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, t('setup.dependencies')), h('span', { className: 'fc-spacer' }),
-            h(Button, { kind: 'ghost', icon: 'refresh', onClick: () => { diagnostics.setValue(null); bump() } }, t('setup.diagnostics'))),
+        h(Accordion, {
+          id: 'dependencies',
+          title: t('setup.dependencies'),
+          summary: rows.length
+            ? fill(t('setup.depsSummary'), { ok: String(rows.filter(row => row.state === 'ok').length), total: String(rows.length) })
+            : null,
+          tone: rows.length && rows.every(row => row.state === 'ok') ? 'fc-ok'
+            : rows.some(row => row.state === 'missing' || row.state === 'broken') ? 'fc-error' : 'fc-idle',
+          open: isOpen(disc, 'dependencies'),
+          onToggle: id => setDisc(current => toggleDisclosure(current, id)),
+          actions: h(Button, {
+            kind: 'ghost', icon: 'refresh',
+            onClick: event => { event.stopPropagation(); diagnostics.setValue(null); bump() }
+          }, t('setup.diagnostics'))
+        },
           diagnostics.loading ? h('p', { className: 'fc-status' }, t('setup.checking'))
             : rows.length ? h('table', { className: 'fc-table' },
               h('thead', null, h('tr', null,
@@ -2439,8 +2947,14 @@ window.__ModuleLoader__.load({
           h('span', { className: 'fc-spacer' }),
           h(Button, { kind: 'primary', disabled: busy === 'save' || !form || !dirty, onClick: saveSettings }, t('common.save'))),
 
-        h('div', { className: 'fc-section' },
-          h('header', null, h('h3', null, t('setup.paths'))),
+        h(Accordion, {
+          id: 'paths',
+          title: t('setup.paths'),
+          summary: state?.plugin?.version ?? null,
+          tone: 'fc-idle',
+          open: isOpen(disc, 'paths'),
+          onToggle: id => setDisc(current => toggleDisclosure(current, id))
+        },
           h('dl', { className: 'fc-kv' },
             h('dt', null, 'version'), h('dd', null, state?.plugin?.version ?? '—'),
             h('dt', null, 'data'), h('dd', { className: 'fc-mono' }, state?.settings?.dataDir ?? '—'),

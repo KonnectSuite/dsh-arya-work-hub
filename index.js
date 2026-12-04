@@ -24,6 +24,7 @@ import { DocxError, fill as fillDocx, outline as outlineDocx, runScript, toPdf }
 import { SECRET_REF, catalog, clientLocation, driverInfo, listDatabases, profileFromSettings, testConnection } from './lib/dbconn.js'
 import { nextId, parseId, quoteBaseName, reportBaseName, safeBaseName } from './lib/ids.js'
 import { installPythonDocx, probeGit, probePython } from './lib/probe.js'
+import { manualEntry, totalMinutes } from './lib/timeentry.js'
 import { ensureFolders, readSettingsFile, writeSettingsFile } from './lib/store.js'
 import { exchange as exchangeWithServer } from './lib/sync.js'
 import { PSQL_DIST, installPsql } from './lib/tools.js'
@@ -753,8 +754,47 @@ export function createApi(options = {}) {
       })
       record.timer = null
       record.totalMinutes = Math.round((record.timeEntries.reduce((sum, entry) => sum + (entry.endedAtMs - entry.startedAtMs), 0) / 60_000))
+    } else if (action === 'manual') {
+      // A visit somebody forgot to time on the night. It writes the same
+      // start/end pair the timer writes when it stops, so a hand-entered hour
+      // and a timed one add up to one total and the report cannot tell them
+      // apart - which is the point.
+      const built = manualEntry({
+        date: payload.date,
+        start: payload.start,
+        end: payload.end,
+        category: payload.category,
+        billable: payload.billable,
+        notes: payload.notes
+      })
+      if (!built.ok) return badRequest(built.error)
+      const known = store.lookups('time_category')
+      const category = known.find(entry => entry.value === built.entry.category)
+      if (!category) return badRequest(`"${built.entry.category}" is not on the time category list.`)
+      record.timeEntries = Array.isArray(record.timeEntries) ? record.timeEntries : []
+      const entry = {
+        ...built.entry,
+        category: category.value,
+        billable: payload.billable === undefined ? Boolean(category.meta?.billable ?? true) : payload.billable !== false
+      }
+      // An index means "correct this row"; no index means "add one".
+      // `Number(null)` is 0, so a missing index has to be excluded explicitly or
+      // a second visit silently overwrites the first.
+      const given = payload.index
+      const index = given === null || given === undefined || given === '' ? Number.NaN : Number(given)
+      if (Number.isInteger(index) && index >= 0 && index < record.timeEntries.length) record.timeEntries[index] = entry
+      else record.timeEntries.push(entry)
+      record.totalMinutes = totalMinutes(record.timeEntries)
+    } else if (action === 'entry-delete') {
+      const raw = payload.index
+      const index = raw === null || raw === undefined || raw === '' ? Number.NaN : Number(raw)
+      if (!Number.isInteger(index) || index < 0 || index >= (record.timeEntries ?? []).length) {
+        return badRequest('That time entry is no longer there. Reload the call.')
+      }
+      record.timeEntries.splice(index, 1)
+      record.totalMinutes = totalMinutes(record.timeEntries)
     } else {
-      return badRequest('action must be "start" or "stop".')
+      return badRequest('action must be "start", "stop", "manual" or "entry-delete".')
     }
 
     record.updatedAt = nowIso()

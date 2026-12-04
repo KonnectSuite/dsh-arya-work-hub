@@ -107,7 +107,7 @@ test('an installed database gains the CSD fields, with its addresses already in 
   // A number that lived in Short name stays exactly where it was.
   assert.equal(customer.code, '00000')
   assert.equal(customer.notes, '')
-  assert.equal(db.meta('schema_version'), '4')
+  assert.equal(db.meta('schema_version'), '5')
 })
 
 test('CSD number and payment terms are fields of their own, and notes stay empty', async t => {
