@@ -158,7 +158,7 @@ test('a hand-entered hour is stored in the same table the timer writes', async t
   assert.equal(built.ok, true)
 
   const saved = db.saveCall({
-    id: 'SC-2026-001',
+    id: 'SC-2026-601',
     customer: 'Example Foods',
     timeEntries: [{ ...built.entry, id: 'x-1' }],
     totalMinutes: built.minutes

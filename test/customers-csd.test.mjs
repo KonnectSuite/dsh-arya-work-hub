@@ -78,8 +78,8 @@ test('the line the page draws is rebuilt from the parts', () => {
   // A country other than the United States is kept; "USA" is not printed.
   assert.equal(composeAddress({ line1: '1 Main St', city: 'Toronto', state: 'ON', zip: 'M5V', country: 'Canada' }),
     '1 Main St, Toronto, ON M5V, Canada')
-  assert.equal(composeAddress({ line1: '1 Main St', city: 'Reading', state: 'PA', zip: '00000', country: 'USA' }),
-    '1 Main St, Reading, PA 00000')
+  assert.equal(composeAddress({ line1: '1 Main St', city: 'Springfield', state: 'PA', zip: '00000', country: 'USA' }),
+    '1 Main St, Springfield, PA 00000')
 })
 
 test('an installed database gains the CSD fields, with its addresses already in them', async t => {

@@ -555,7 +555,7 @@ REPORT_FIXTURE = {
     "header": {
         "client": "Example Automation — Springfield, OH",
         "serviceDates": "2026-03-04 to 2026-03-05",
-        "contactedBy": "R. Ortiz (Maintenance Supervisor)",
+        "contactedBy": "R. Smith (Maintenance Supervisor)",
         "technician": "Kim Phung",
         "serviceType": "Electrical Troubleshooting",
     },

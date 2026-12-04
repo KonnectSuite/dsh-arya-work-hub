@@ -57,7 +57,7 @@ test('typing finds a name by any part of it, not just the start', () => {
   assert.equal(filterPicks(list, '   ').length, list.length)
   assert.equal(filterPicks(list, 'no such customer').length, 0)
   // Plain strings work as well as option objects.
-  assert.deepEqual(filterPicks(['Press 2', 'Binder Line 3'], 'line'), [{ value: 'Binder Line 3', label: 'Binder Line 3' }])
+  assert.deepEqual(filterPicks(['Press 2', 'Press Line 3'], 'line'), [{ value: 'Press Line 3', label: 'Press Line 3' }])
   assert.deepEqual(filterPicks(undefined, 'x'), [])
 })
 
@@ -82,13 +82,13 @@ test('a row keeps its id and its note, so a picked record stays linked', () => {
   // machine - while a freshly created one kept it, which is the worst kind of
   // bug: it only appeared the second time you used the field.
   const list = [
-    { value: 'Dana Whitfield', label: 'Dana Whitfield', id: 'con-1', meta: 'Primary contact' },
-    { value: 'Binder Line 3', label: 'Binder Line 3', id: 'ast-1', meta: '2 calls' }
+    { value: 'Jane Doe', label: 'Jane Doe', id: 'con-1', meta: 'Primary contact' },
+    { value: 'Press Line 3', label: 'Press Line 3', id: 'ast-1', meta: '2 calls' }
   ]
-  const person = filterPicks(list, 'dana')[0]
+  const person = filterPicks(list, 'jane')[0]
   assert.equal(person.id, 'con-1')
   assert.equal(person.meta, 'Primary contact')
-  const machine = filterPicks(list, 'binder')[0]
+  const machine = filterPicks(list, 'press')[0]
   assert.equal(machine.id, 'ast-1')
   // Unfiltered too: what the list shows is what choosing it gives back.
   assert.equal(filterPicks(list, '')[1].id, 'ast-1')
@@ -136,17 +136,17 @@ test('a contact picker is scoped to the customer that was chosen', async t => {
   const foods = db.createCustomer({ name: 'Example Foods' })
   const metals = db.createCustomer({ name: 'Example Metals' })
 
-  const dana = db.createContact({ customerId: foods.id, firstName: 'Dana', lastName: 'Whitfield' })
-  db.createContact({ customerId: metals.id, firstName: 'Chris', lastName: 'Alvarez' })
+  const dana = db.createContact({ customerId: foods.id, firstName: 'Jane', lastName: 'Doe' })
+  db.createContact({ customerId: metals.id, firstName: 'Chris', lastName: 'Roe' })
 
   // What the picker is fed: this customer's people and nobody else's.
   const forFoods = db.contacts(foods.id)
   assert.deepEqual(forFoods.map(row => row.id), [dana.id])
-  assert.equal(forFoods[0].name, 'Dana Whitfield')
+  assert.equal(forFoods[0].name, 'Jane Doe')
 
   // Adding one inline lands under the customer that was open, and appears there
   // straight away - which is what makes "add new" usable mid-call.
-  const sam = db.createContact({ customerId: foods.id, firstName: 'Sam', lastName: 'Ortiz' })
+  const sam = db.createContact({ customerId: foods.id, firstName: 'Sam', lastName: 'Smith' })
   assert.equal(db.contacts(foods.id).length, 2)
   assert.equal(db.contacts(metals.id).length, 1)
   assert.ok(db.contacts(foods.id).some(row => row.id === sam.id))

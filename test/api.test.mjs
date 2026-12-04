@@ -18,7 +18,7 @@ function callRecord(overrides = {}) {
     id: 'SC-2026-008',
     customer: 'Example Automation',
     site: 'Springfield, OH',
-    contact: 'R. Ortiz',
+    contact: 'R. Smith',
     serviceDates: ['2026-03-04T12:00:00.000Z', '2026-03-05T12:00:00.000Z'],
     serviceType: 'Electrical Troubleshooting',
     equipment: 'Line 3',

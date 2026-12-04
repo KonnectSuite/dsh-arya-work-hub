@@ -6,24 +6,24 @@
 (`index.js:173`) and `DEFAULT_ROOT` is `~/.dsh-frommconnect`
 (`lib/settings.js:23`), with no env override — so a dev instance writes into the
 same folder as the installed one (real records live there: `hub.sqlite`,
-SC-2026-001/003, FC-Q-2026-001). Sandbox it by overriding the home for the dev
+SC-2026-901/903, FC-Q-2026-901). Sandbox it by overriding the home for the dev
 process only:
 
 ```powershell
-# checkout: C:\Users\KNPhu\AryaCode\KonnectSuite\AryaCode  (launcher: AryaCode-dev.bat)
+# checkout: C:\Users\<you>\AryaCode\KonnectSuite\AryaCode  (launcher: AryaCode-dev.bat)
 $sandbox = "$env:LOCALAPPDATA\AryaCode-dev\fc-home"
 $env:USERPROFILE = $env:HOME = $sandbox          # moves ~/.dsh-frommconnect under it
 $env:DSH_HOME = $env:ARYACODE_HOME = "$env:LOCALAPPDATA\AryaCode-dev\home"
-Set-Location "C:\Users\KNPhu\AryaCode\KonnectSuite\AryaCode"
+Set-Location "C:\Users\<you>\AryaCode\KonnectSuite\AryaCode"
 pnpm run start:web        # prints http://127.0.0.1:<port>/?token=...
 ```
 
 The plugin is already linked into that dev home's **web** profile
 (`%LOCALAPPDATA%\AryaCode-dev\home\profiles\web\package.json` →
-`"@aryacode/dsh-arya-work-hub": "link:C:/Users/KNPhu/Desktop/myWorkspaces/dsh-arya-frommconnect"`),
+`"@aryacode/dsh-arya-work-hub": "link:C:/Users/<you>/Desktop/myWorkspaces/dsh-arya-frommconnect"`),
 so edits to `client.js`/`index.js` are live on reload — no build step. Set
 Setup → "Python interpreter" to
-`C:\Users\KNPhu\.aryacode\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`
+`C:\Users\<you>\.aryacode\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`
 (Python 3.12.14, python-docx 1.2.0) or the report/quote routes answer
 `503 no_python`.
 
@@ -262,7 +262,7 @@ picks this up next; everything above is the audit that came before it.
   rendered form once before merge.
 - Sync against the live Postgres server with the new payload: the SQL is
   unchanged (still one `payload` column), and the apply path is covered by a
-  test across two stores, but no exchange was run against `workhubdb` from
+  test across two stores, but no exchange was run against `hubdb` from
   this branch.
 
 ### Still open, for the person

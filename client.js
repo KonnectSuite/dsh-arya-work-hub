@@ -1218,7 +1218,7 @@ window.__ModuleLoader__.load({
 
     /**
      * What came before on this machine: the count, the last visit, and the
-     * calls themselves. "This binder has been down four times" is worth
+     * calls themselves. "This press has been down four times" is worth
      * knowing before the technician walks in, so it is one line under the
      * asset field and one click from the list of visits.
      */

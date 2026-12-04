@@ -23,29 +23,29 @@ async function tempStore(t) {
 }
 
 test('one name string splits on the first space and never drops a word', () => {
-  assert.deepEqual(splitContactName('Dana Whitfield'), { firstName: 'Dana', lastName: 'Whitfield' })
+  assert.deepEqual(splitContactName('Jane Doe'), { firstName: 'Jane', lastName: 'Doe' })
   // The split is on the first space, so a multi-word surname stays whole and
   // no word is dropped.
   assert.deepEqual(splitContactName('Ana van der Berg'), { firstName: 'Ana', lastName: 'van der Berg' })
-  assert.deepEqual(splitContactName('Mary Ann Whitfield'), { firstName: 'Mary', lastName: 'Ann Whitfield' })
+  assert.deepEqual(splitContactName('Mary Ann Doe'), { firstName: 'Mary', lastName: 'Ann Doe' })
   // A single word is a valid contact with no surname.
-  assert.deepEqual(splitContactName('Dana'), { firstName: 'Dana', lastName: '' })
-  assert.deepEqual(splitContactName('  Dana   Whitfield  '), { firstName: 'Dana', lastName: 'Whitfield' })
+  assert.deepEqual(splitContactName('Jane'), { firstName: 'Jane', lastName: '' })
+  assert.deepEqual(splitContactName('  Jane   Doe  '), { firstName: 'Jane', lastName: 'Doe' })
   assert.deepEqual(splitContactName(''), { firstName: '', lastName: '' })
 })
 
 test('the display name is rebuilt from the parts, and one part is enough', () => {
-  assert.equal(composeContactName('Dana', 'Whitfield'), 'Dana Whitfield')
-  assert.equal(composeContactName('Dana', ''), 'Dana')
-  assert.equal(composeContactName('', 'Whitfield'), 'Whitfield')
+  assert.equal(composeContactName('Jane', 'Doe'), 'Jane Doe')
+  assert.equal(composeContactName('Jane', ''), 'Jane')
+  assert.equal(composeContactName('', 'Doe'), 'Doe')
   assert.equal(composeContactName('', ''), '')
 })
 
 test('the split is planned before it runs, and counts what it will leave alone', () => {
   const plan = planContactSplit([
-    { id: 'a', name: 'Dana Whitfield', first_name: '', last_name: '' },
+    { id: 'a', name: 'Jane Doe', first_name: '', last_name: '' },
     { id: 'b', name: 'Chris', first_name: '', last_name: '' },
-    { id: 'c', name: 'Sam Ortiz', first_name: 'Sam', last_name: 'Ortiz' }
+    { id: 'c', name: 'Sam Smith', first_name: 'Sam', last_name: 'Smith' }
   ])
   assert.equal(plan.converted, 1)
   assert.deepEqual(plan.singleWord.map(row => row.id), ['b'])
@@ -81,7 +81,7 @@ function schemaFourDatabase(file) {
     .run('2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
   const insert = db.prepare(`INSERT INTO contacts (id, customer_id, name, role, email, phone, notes, created_at, updated_at)
     VALUES (?, 'cus-1', ?, ?, '', '', '', ?, ?)`)
-  insert.run('con-1', 'Dana Whitfield', 'Purchasing', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+  insert.run('con-1', 'Jane Doe', 'Purchasing', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
   insert.run('con-2', 'Chris', 'Engineering', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
   db.close()
 }
@@ -99,10 +99,10 @@ test('an installed database gains the name fields with every contact still intac
   const contacts = db.contacts('cus-1')
   assert.equal(contacts.length, 2)
   const dana = contacts.find(row => row.id === 'con-1')
-  assert.equal(dana.firstName, 'Dana')
-  assert.equal(dana.lastName, 'Whitfield')
+  assert.equal(dana.firstName, 'Jane')
+  assert.equal(dana.lastName, 'Doe')
   // The display string is untouched: the parts are derived, not a rewrite.
-  assert.equal(dana.name, 'Dana Whitfield')
+  assert.equal(dana.name, 'Jane Doe')
   // A one-word contact keeps its word and stays valid.
   const chris = contacts.find(row => row.id === 'con-2')
   assert.equal(chris.firstName, 'Chris')
@@ -118,10 +118,10 @@ test('a contact is created and found by its parts', async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Metals' })
 
-  const created = db.createContact({ customerId: customer.id, firstName: 'Dana', lastName: 'Whitfield', role: 'Purchasing' })
-  assert.equal(created.name, 'Dana Whitfield')
-  assert.equal(created.firstName, 'Dana')
-  assert.equal(created.lastName, 'Whitfield')
+  const created = db.createContact({ customerId: customer.id, firstName: 'Jane', lastName: 'Doe', role: 'Purchasing' })
+  assert.equal(created.name, 'Jane Doe')
+  assert.equal(created.firstName, 'Jane')
+  assert.equal(created.lastName, 'Doe')
 
   // A contact with only a first name is a contact.
   const single = db.createContact({ customerId: customer.id, firstName: 'Chris' })
@@ -129,27 +129,27 @@ test('a contact is created and found by its parts', async t => {
   assert.equal(single.lastName, '')
 
   // An older caller that knows only the one string still lands correctly.
-  const legacy = db.createContact({ customerId: customer.id, name: 'Sam Ortiz' })
+  const legacy = db.createContact({ customerId: customer.id, name: 'Sam Smith' })
   assert.equal(legacy.firstName, 'Sam')
-  assert.equal(legacy.lastName, 'Ortiz')
+  assert.equal(legacy.lastName, 'Smith')
 })
 
 test('editing one part of a name leaves the other where it was', async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Castings' })
-  const created = db.createContact({ customerId: customer.id, firstName: 'Dana', lastName: 'Whitfield' })
+  const created = db.createContact({ customerId: customer.id, firstName: 'Jane', lastName: 'Doe' })
 
-  const renamed = db.updateContact(created.id, { firstName: 'Dana' , lastName: 'Whitfield-Ortiz' })
-  assert.equal(renamed.name, 'Dana Whitfield-Ortiz')
-  const cleared = db.updateContact(created.id, { firstName: 'Dana', lastName: '' })
-  assert.equal(cleared.name, 'Dana')
+  const renamed = db.updateContact(created.id, { firstName: 'Jane' , lastName: 'Doe-Smith' })
+  assert.equal(renamed.name, 'Jane Doe-Smith')
+  const cleared = db.updateContact(created.id, { firstName: 'Jane', lastName: '' })
+  assert.equal(cleared.name, 'Jane')
   assert.equal(cleared.lastName, '')
 })
 
 test('a role in use cannot be deleted, and renaming it moves the contacts with it', async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Foods' })
-  db.createContact({ customerId: customer.id, firstName: 'Dana', role: 'Purchasing' })
+  db.createContact({ customerId: customer.id, firstName: 'Jane', role: 'Purchasing' })
 
   assert.throws(() => db.deleteLookup('contact_role', 'Purchasing'), /still use this role/)
   assert.equal(db.contacts(customer.id)[0].role, 'Purchasing')
@@ -175,51 +175,51 @@ test('a contact travels with its name parts, and an older peer still lands', asy
   const source = await tempStore(t)
   const target = await tempStore(t)
   const customer = source.createCustomer({ name: 'Example Metals' })
-  const created = source.createContact({ customerId: customer.id, firstName: 'Dana', lastName: 'Whitfield', role: 'Purchasing' })
+  const created = source.createContact({ customerId: customer.id, firstName: 'Jane', lastName: 'Doe', role: 'Purchasing' })
 
   for (const row of source.syncChanges('customers', '')) target.syncApply('customers', row)
   const contactRows = source.syncChanges('contacts', '')
   const payload = contactRows.find(row => row.id === created.id).payload
-  assert.equal(payload.firstName, 'Dana')
-  assert.equal(payload.lastName, 'Whitfield')
+  assert.equal(payload.firstName, 'Jane')
+  assert.equal(payload.lastName, 'Doe')
 
   for (const row of contactRows) target.syncApply('contacts', row)
   const arrived = target.contacts(customer.id).find(row => row.id === created.id)
-  assert.equal(arrived.firstName, 'Dana')
-  assert.equal(arrived.lastName, 'Whitfield')
-  assert.equal(arrived.name, 'Dana Whitfield')
+  assert.equal(arrived.firstName, 'Jane')
+  assert.equal(arrived.lastName, 'Doe')
+  assert.equal(arrived.name, 'Jane Doe')
 
   // A row written by a build that knew only `name` is split on arrival rather
   // than stored as a contact with no parts.
   target.syncApply('contacts', {
     id: 'con-legacy', updatedAt: '2026-02-01T00:00:00.000Z', deleted: false,
     payload: {
-      id: 'con-legacy', customerId: customer.id, name: 'Chris Alvarez', role: 'Engineering',
+      id: 'con-legacy', customerId: customer.id, name: 'Chris Roe', role: 'Engineering',
       email: '', phone: '', notes: '', createdAt: '2026-02-01T00:00:00.000Z'
     }
   })
   const legacy = target.contacts(customer.id).find(row => row.id === 'con-legacy')
   assert.equal(legacy.firstName, 'Chris')
-  assert.equal(legacy.lastName, 'Alvarez')
+  assert.equal(legacy.lastName, 'Roe')
 })
 test('a name typed into a picker is split, and the same person is not added twice', async t => {
   const db = await tempStore(t)
   const customer = db.createCustomer({ name: 'Example Foods' })
 
   // This is the shape the call picker posts: the one string a technician types.
-  const dana = db.createContact({ customerId: customer.id, name: 'Dana Whitfield' })
-  assert.equal(dana.firstName, 'Dana')
-  assert.equal(dana.lastName, 'Whitfield')
-  assert.equal(dana.name, 'Dana Whitfield')
+  const dana = db.createContact({ customerId: customer.id, name: 'Jane Doe' })
+  assert.equal(dana.firstName, 'Jane')
+  assert.equal(dana.lastName, 'Doe')
+  assert.equal(dana.name, 'Jane Doe')
 
   // The same person typed again, in any case, is the same contact.
-  const again = db.createContact({ customerId: customer.id, name: 'dana whitfield' })
+  const again = db.createContact({ customerId: customer.id, name: 'jane doe' })
   assert.equal(again.id, dana.id)
   assert.equal(db.contacts(customer.id).length, 1)
 
   // A different customer may of course have somebody with the same name.
   const other = db.createCustomer({ name: 'Example Metals' })
-  const elsewhere = db.createContact({ customerId: other.id, name: 'Dana Whitfield' })
+  const elsewhere = db.createContact({ customerId: other.id, name: 'Jane Doe' })
   assert.notEqual(elsewhere.id, dana.id)
 })
 
@@ -227,6 +227,6 @@ test('the call pickers post the typed name as a name, never as a first name', as
   const source = await fs.readFile(new URL('../client.js', import.meta.url), 'utf8')
   assert.ok(source.includes('body: { contact: { customerId, name } }'))
   // The bug this pins: the whole string went into firstName, so the store saw
-  // a person called "Dana Whitfield" with no surname.
+  // a person called "Jane Doe" with no surname.
   assert.ok(!source.includes('firstName: name'))
 })
