@@ -66,6 +66,11 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 
+# --- data guard -------------------------------------------------------------
+# The live deny list names real customers, so it never enters the repository
+# and never ships. Generate it locally with `npm run guard:live`.
+.data-guard.local.json
+
 # --- secrets ----------------------------------------------------------------
 .env
 .env.*
