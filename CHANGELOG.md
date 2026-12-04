@@ -8,6 +8,19 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 Nothing yet.
 
+## [0.4.1] — 2026-12-04
+
+A data-hygiene release. The plugin's own behaviour is unchanged: the code, the settings keys, the record shapes and the routes are the same as 0.4.0, and no record is read or written differently.
+
+### Changed
+
+- **The examples in the source and the tests are invented.** Comments that explained a rule with a real person's name, a real machine and a real city now use the placeholders the fixtures already used (`Jane Doe`, `Example Line 3`), and the sentences around them still explain the same rules. Nothing in the running plugin reads these strings — they were documentation and test data.
+- **The internal findings note no longer names the shop's database or its own record numbers**, and the repository path in it no longer carries an account name.
+
+### Added
+
+- **The data guard looks at names, and at what actually ships.** It looked for numeric and file shapes only, so a person's name could sit in a comment or a test fixture and never be seen — which is how the names above survived. It now refuses a person-shaped name in a name field unless it is one of the invented placeholders, covers `lib/` and `test/` along with the rest of the tree, and scans the file list `npm pack` would ship rather than only what git tracks. `npm run guard:live` writes the real strings from this computer's hub store to an untracked file that the guard then refuses by value; CI has no such file and says so.
+
 ## [0.4.0] — 2026-12-04
 
 ### Added
