@@ -8,6 +8,22 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 Nothing yet.
 
+## [0.4.0] — 2026-12-04
+
+### Added
+
+- **A customer's CSD data has fields of its own.** A CSD number, the payment terms, and the address kept as line 1, line 2, city, state, ZIP and country — instead of the number sitting in *Short name*, the terms in *Notes*, and the address as one string with nowhere to put a second line. The single-line Address box the page draws is composed from the parts, so a printed document and the register cannot disagree; an installed database fills the parts from the line it already had the first time it opens. `scripts/import-csd.mjs` loads a CSD export into the new fields by exact customer name, and never writes Notes.
+- **Searching the register finds a CSD number**, next to the name and the short name.
+
+### Fixed
+
+- **A Short name that saved and showed as blank.** The page wrote that box to `shortName` while the record kept the value in `code`, so what was typed was stored and then rendered from a key nothing filled. The box now reads and writes the field the record actually has.
+- **A "Default site" box that saved nowhere.** The same key mismatch: the customer screen offered a field the customer record never had. It is gone, and the address parts take its place.
+
+### Changed
+
+- The customer record served to the page gained `csdNumber`, `paymentTerms`, `addressLine1`, `addressLine2`, `city`, `state`, `zip` and `country`. Records already on the shared server keep working: a payload without the new keys applies with them empty, and an older workstation ignores what it does not know.
+
 ## [0.3.4] — 2026-12-02
 
 ### Fixed

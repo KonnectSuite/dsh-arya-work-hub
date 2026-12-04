@@ -23,6 +23,22 @@ __pycache__/
 # customer work kept on disk for reference only.
 docs/reference/
 
+# Exports, dumps, backups and screenshots of the register live outside the
+# checkout (AryaCode\artifacts). These patterns are the belt to
+# scripts/check-data.mjs's braces, so a file added by accident is never
+# tracked. A test fixture that genuinely needs a CSV gets a !test/fixtures
+# entry rather than a weakened pattern.
+*.csv
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.bak
+*.parquet
+*.xlsx
+*.xls
+/workhub-fc-*
+
 # --- tests and coverage -----------------------------------------------------
 coverage/
 .nyc_output/

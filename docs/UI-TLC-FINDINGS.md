@@ -191,3 +191,84 @@ so every defect below survives a green suite.
   `index.js:273-283` re-throws non-conflict errors; `index.js:1231` leaks raw
   Python/psql messages into Setup; `problems: []` is hardcoded yet pinned by
   `test/api.test.mjs:161`; `TIME_CATEGORIES`/`runScript` are unused.
+
+## Handoff — 2026-12-04 (customer CSD fields and the short-name defect)
+
+Branch `feature/frommconnect-hub-dev`. This section is the trail for whoever
+picks this up next; everything above is the audit that came before it.
+
+### What was asked
+
+1. Real fields for the CSD data instead of smuggling it into existing ones:
+   a CSD number, payment terms, and an address kept as line 1, line 2, city,
+   state, ZIP and country.
+2. Fix the defect found in the previous pass: a value written into **Short
+   name** is stored in the register but renders empty on the customer screen.
+3. The register screen, add/edit/save, search and the sync must all still work.
+   Payment terms and CSD numbers must not go into Notes; Notes stay empty.
+
+### What the code said before this pass
+
+- `customers` had only `id, name, code, address, notes, created_at,
+  updated_at`. There was no CSD number, no payment terms, and the address was
+  one string.
+- The screen read `customer.shortName` and `customer.site`; the record
+  exposed `code` and `address`. So the Short-name box typed into `shortName`,
+  which `updateCustomer` never read, and the box then rendered a key nothing
+  wrote. **"Default site" was the same bug with nothing behind it at all** — a
+  field the customer record never had.
+
+### What was done
+
+- Schema 4: `csd_number`, `payment_terms`, `address_line1`, `address_line2`,
+  `city`, `state`, `zip`, `country` on `customers`, added in place by
+  `#migrate()`. The migration splits the existing one-line address into the
+  parts (`splitAddress`) and deliberately leaves `updated_at` alone: derived
+  data is not an edit, and re-stamping would push every customer to the server.
+- `composeAddress` rebuilds the line the page draws from the parts, so the
+  single-line box stays truthful. "USA" is not printed; any other country is.
+- Create and update take the parts and recompose the line; a caller that sends
+  only a line has it split. Notes are never written by any of it.
+- The register can be searched by CSD number as well as name and short name.
+- The sync payload carries the new fields; `applyRow` writes them and treats a
+  missing key as empty, so an older payload still applies.
+- The customer screen now binds `code` (Short name) and the new fields, and
+  shows the composed address read-only with a hint saying how to change it.
+- `scripts/import-csd.mjs` loads a CSD export by exact name; it moves a CSD
+  number that sat in Short name into the new field (unless `--keep-short-name`)
+  and reports names CSD spells differently rather than renaming anything.
+
+### Verified, and how
+
+- `npm run check` clean; `node --test` **176 tests, 176 pass**, 10 of them new
+  (`test/customers-csd.test.mjs`: the split, the compose, the migration on a
+  schema-3 database, fields round-tripping through create/update, search by CSD
+  number, the wire payload, a two-workstation apply, and the route the screen
+  reads).
+- Against a snapshot of the real register (48 customers, 0 notes): migration to
+  schema 4, then the importer — 48 rows read, 48 matched, 46 written, the two
+  with no CSD record left blank; 46 CSD numbers, 46 addresses, 46 with parts,
+  **0 with notes**. Every one of the 46 rows cross-checked field by field
+  against the CSV, and the composed line checked against its parts: no
+  mismatches. A second run changed nothing (idempotent).
+
+### Not verified here
+
+- **The pixel-level customer screen.** This PC has no AryaCode source checkout
+  and no `pnpm`, so `start:web` (the recipe at the top of this file) cannot
+  run here, and the installed app runs the published 0.3.4 plugin from the
+  market — deliberately not modified. What is proven is the data layer and the
+  exact payload the screen binds to; somebody with a dev host should look at the
+  rendered form once before merge.
+- Sync against the live Postgres server with the new payload: the SQL is
+  unchanged (still one `payload` column), and the apply path is covered by a
+  test across two stores, but no exchange was run against `workhubdb` from
+  this branch.
+
+### Still open, for the person
+
+- The register's **Short name** now holds nothing for the 46 CSD customers (the
+  number moved to its own field). Decide whether Short name is an abbreviation
+  worth filling by hand.
+- Three names CSD spells differently (see the importer's report). They were
+  left alone on purpose.

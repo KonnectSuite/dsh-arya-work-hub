@@ -184,8 +184,16 @@ window.__ModuleLoader__.load({
       'customers.hint': 'The name typed on a record links here automatically.',
       'customers.name': 'Customer',
       'customers.shortName': 'Short name',
-      'customers.site': 'Default site',
+      'customers.csdNumber': 'CSD number',
+      'customers.paymentTerms': 'Payment terms',
       'customers.address': 'Address',
+      'customers.addressLine1': 'Address line 1',
+      'customers.addressLine2': 'Address line 2',
+      'customers.city': 'City',
+      'customers.state': 'State',
+      'customers.zip': 'ZIP',
+      'customers.country': 'Country',
+      'customers.addressHint': 'One line, built from the parts above; this is what records and documents show.',
       'customers.notes': 'Notes',
       'customers.contacts': 'Contacts',
       'customers.contactName': 'Name',
@@ -432,9 +440,24 @@ window.__ModuleLoader__.load({
       '.fc-kv dt{color:var(--dsw-alias-label-tertiary,#8a8a8a)}',
       '.fc-kv dd{margin:0}',
       '.fc-split{display:grid;grid-template-columns:minmax(200px,264px) minmax(0,1fr);gap:16px;align-items:start}',
-      '.fc-split.even{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:stretch}',
+      '.fc-split.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}',
       '@media (max-width:900px){.fc-split{grid-template-columns:1fr}}',
       '[data-platform="win32"] .fc-top{padding-top:calc(12px + var(--dsh-frame-top-clearance,0px))}',
+      '.fc-page,.fc-page *{box-sizing:border-box}',
+      '.fc-main>div{width:100%;max-width:1180px;margin:0 auto}',
+      '.fc-fields.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}',
+      '.fc-fields.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}',
+      '@media (max-width:820px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+      '@media (max-width:560px){.fc-fields.cols-3,.fc-fields.cols-4{grid-template-columns:1fr}}',
+      '.fc-main textarea{width:100%;min-height:72px;resize:vertical}',
+      '.fc-reg-row{grid-template-columns:26px minmax(0,1fr)}',
+      '.fc-avatar{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;background:color-mix(in srgb,#A1945D 16%,transparent);color:#6b6236;border:1px solid color-mix(in srgb,#A1945D 26%,transparent)}',
+      '.fc-reg-meta{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px;white-space:normal;overflow:visible}',
+      '.fc-tag{font-family:var(--dsh-font-mono,ui-monospace,monospace);font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.05));color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap}',
+      '.fc-btn:focus-visible,.fc-icon:focus-visible,.fc-nav button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#2f6feb);outline-offset:2px}',
+      '.fc-row[aria-selected="true"]{background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.05));box-shadow:inset 2px 0 0 #A1945D}',
+      '@media (min-width:1440px){.fc-main{padding-left:34px;padding-right:34px}}',
+      '@media (max-width:520px){.fc-main{padding:16px 12px 56px}.fc-tiles{grid-template-columns:1fr 1fr}}',
       '@media (prefers-reduced-motion:reduce){.fc-btn,.fc-row,.fc-nav button,.fc-icon{transition:none}}'
     ].join('\n')
 
@@ -517,6 +540,15 @@ window.__ModuleLoader__.load({
       return date.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
     }
 
+    // A time entry needs the clock as well as the day: three short entries on
+    // one afternoon are otherwise three identical rows.
+    function formatStamp(value) {
+      if (!value) return ''
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return String(value)
+      return `${formatDay(value)} ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+    }
+
     function formatWhen(value) {
       if (!value) return t('common.never')
       const date = new Date(value)
@@ -545,6 +577,15 @@ window.__ModuleLoader__.load({
     }
 
     const countOf = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`
+    // A row that carries role=button has to answer Space as well as Enter,
+    // because that is what a real button does.
+    const rowKey = run => event => {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault()
+        run()
+      }
+    }
+    const initials = value => String(value || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('')
 
     // Dates reach the page as a list, as JSON text, or as a comma list
     // depending on how old the row is.
@@ -991,10 +1032,13 @@ window.__ModuleLoader__.load({
 
       return h('div', null,
         h('h2', null, t('home.title')),
-        h('p', { className: 'fc-lede' }, t('page.subtitle')),
         state?.legacyImport?.imported ? h(Banner, { title: fill(t('home.legacy'), { n: state.legacyImport.imported }) }) : null,
         h('div', { className: 'fc-tiles' }, tiles.map(([value, label, onClick]) =>
-          h('button', { key: label, type: 'button', className: 'fc-tile', style: { textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }, onClick },
+          h('button', {
+            key: label, type: 'button', className: 'fc-tile',
+            'aria-label': `${value} ${label}`,
+            style: { textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }, onClick
+          },
             h('b', null, value), h('span', null, label)))),
         h('div', { className: 'fc-split even' },
           h('div', { className: 'fc-card' },
@@ -1009,14 +1053,19 @@ window.__ModuleLoader__.load({
                   h('span', null, record.kind === 'call'
                     ? [record.site, record.serviceType, formatWhen(record.updatedAt)].filter(Boolean).join(' · ')
                     : [record.projectName, record.status, formatWhen(record.updatedAt)].filter(Boolean).join(' · '))),
-                h('span', { className: 'fc-idle' }, h(Icon, { name: record.kind === 'call' ? 'wrench' : 'file', size: 14 }))))) : h('p', { className: 'fc-hint', style: { margin: 0 } }, t('home.recentEmpty')))))
+                h('span', { className: 'fc-idle' }, h(Icon, { name: record.kind === 'call' ? 'wrench' : 'file', size: 14 })))))
+              : h('div', { className: 'fc-empty' },
+                h('p', { className: 'fc-hint', style: { margin: '0 0 12px' } }, t('home.recentEmpty')),
+                h('div', { className: 'fc-actions', style: { justifyContent: 'center' } },
+                  h(Button, { kind: 'primary', icon: 'wrench', onClick: () => open('calls', null, true) }, t('home.newCall')),
+                  h(Button, { kind: 'ghost', icon: 'plus', onClick: () => open('quotes', null, true) }, t('home.newQuote')))))))
     }
 
     /* -------------------------------------------------------- service calls */
 
-    function CallsView({ state, toast, open, bump, revision }) {
+    function CallsView({ state, toast, open, bump, revision, startCreating }) {
       const [query, setQuery] = useState('')
-      const [creating, setCreating] = useState(false)
+      const [creating, setCreating] = useState(Boolean(startCreating))
       const [draft, setDraft] = useState({ customer: '', site: '', serviceType: '' })
       const [busy, setBusy] = useState(false)
       const [renaming, setRenaming] = useState(null)
@@ -1082,7 +1131,7 @@ window.__ModuleLoader__.load({
               h(Select, {
                 value: draft.serviceType,
                 onChange: value => setDraft(current => ({ ...current, serviceType: value })),
-                blank: '—',
+                blank: t('common.none'),
                 options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
               }))),
           h('datalist', { id: 'fc-customers' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
@@ -1096,7 +1145,7 @@ window.__ModuleLoader__.load({
                 h('div', {
                   key: record.id, className: 'fc-row with-id', role: 'button', tabIndex: 0,
                   onClick: () => open('calls', record.id),
-                  onKeyDown: event => { if (event.key === 'Enter') open('calls', record.id) }
+                  onKeyDown: rowKey(() => open('calls', record.id))
                 },
                   h('span', { className: 'fc-row-id' }, record.id),
                   h('span', { className: 'fc-row-main' },
@@ -1167,6 +1216,8 @@ window.__ModuleLoader__.load({
       }
 
       const entries = record.timeEntries ?? []
+      // The table renders the dropdown's label, not the stored slug.
+      const categoryLabel = id => (state?.timeCategories ?? []).find(entry => entry.id === id)?.label ?? id
       const total = entries.reduce((sum, entry) => sum + (Number(entry.endedAtMs) - Number(entry.startedAtMs) || 0), 0) / MINUTE
       const live = running ? Math.max(0, now - record.timer.startedAtMs) / MINUTE : 0
 
@@ -1193,9 +1244,9 @@ window.__ModuleLoader__.load({
             h('th', null, 'Start'),
             h('th', null, t('calls.total')))),
           h('tbody', null, entries.map(entry => h('tr', { key: entry.id },
-            h('td', null, entry.category),
+            h('td', null, categoryLabel(entry.category)),
             h('td', null, entry.billable ? h('span', { className: 'fc-ok' }, t('calls.billable')) : h('span', { className: 'fc-idle' }, t('calls.nonBillable'))),
-            h('td', { className: 'fc-nowrap' }, formatDay(entry.startedAt)),
+            h('td', { className: 'fc-nowrap' }, formatStamp(entry.startedAt)),
             h('td', { className: 'fc-num' }, formatMinutes((entry.endedAtMs - entry.startedAtMs) / MINUTE))))))
           : h('p', { className: 'fc-hint', style: { marginTop: '8px' } }, t('calls.noEntries')))
     }
@@ -1364,7 +1415,7 @@ window.__ModuleLoader__.load({
               h(Select, {
                 value: record.serviceType,
                 onChange: value => set('serviceType', value),
-                blank: '—',
+                blank: t('common.none'),
                 options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label }))
               })),
             h(Field, { label: t('calls.status') },
@@ -1416,9 +1467,9 @@ window.__ModuleLoader__.load({
 
     /* --------------------------------------------------------------- quotes */
 
-    function QuotesView({ state, toast, open, bump, revision }) {
+    function QuotesView({ state, toast, open, bump, revision, startCreating }) {
       const [query, setQuery] = useState('')
-      const [creating, setCreating] = useState(false)
+      const [creating, setCreating] = useState(Boolean(startCreating))
       const [draft, setDraft] = useState({ customer: '', projectSummary: '' })
       const [renaming, setRenaming] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -1429,15 +1480,25 @@ window.__ModuleLoader__.load({
       const create = async (withAi) => {
         setBusy(true)
         try {
-          const payload = withAi
-            ? await api(ROUTES.quoteGenerate, { method: 'POST', body: draft })
-            : await api(ROUTES.record, { method: 'POST', body: { kind: 'quotes', record: { ...draft } } })
+          // The draft route drafts into a quote that already exists, so the
+          // record is created first and its id is handed to the model.
+          const payload = await api(ROUTES.record, { method: 'POST', body: { kind: 'quotes', record: { ...draft } } })
+          const id = payload.record.id
+          if (withAi) {
+            try {
+              await api(ROUTES.quoteGenerate, { method: 'POST', body: { ...draft, id } })
+            } catch (caught) {
+              // The empty quote is still worth keeping: the words are in it,
+              // and the editor can draft again.
+              toast.push({ tone: 'error', title: t('toast.aiFailed'), description: caught.message })
+            }
+          }
           setCreating(false)
           setDraft({ customer: '', projectSummary: '' })
           bump()
-          open('quotes', payload.record.id)
+          open('quotes', id)
         } catch (caught) {
-          toast.push({ tone: 'error', title: t('toast.aiFailed'), description: caught.message })
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
         } finally {
           setBusy(false)
         }
@@ -1474,7 +1535,7 @@ window.__ModuleLoader__.load({
           h('header', null, h('h3', null, t('quotes.new'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('quotes.customer') },
-              h(TextInput, { value: draft.customer, onChange: value => setDraft(current => ({ ...current, customer: value })), list: 'fc-cust2' })),
+              h(TextInput, { value: draft.customer, onChange: value => setDraft(current => ({ ...current, customer: value })), list: 'fc-cust2', placeholder: 'Riverbend Packaging Co.' })),
             h(Field, { label: t('quotes.summary'), hint: t('quotes.summaryHint'), wide: true },
               h(TextArea, { rows: 5, value: draft.projectSummary, onChange: value => setDraft(current => ({ ...current, projectSummary: value })) }))),
           h('datalist', { id: 'fc-cust2' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
@@ -1492,7 +1553,7 @@ window.__ModuleLoader__.load({
                 h('div', {
                   key: record.id, className: 'fc-row with-id', role: 'button', tabIndex: 0,
                   onClick: () => open('quotes', record.id),
-                  onKeyDown: event => { if (event.key === 'Enter') open('quotes', record.id) }
+                  onKeyDown: rowKey(() => open('quotes', record.id))
                 },
                   h('span', { className: 'fc-row-id' }, record.id),
                   h('span', { className: 'fc-row-main' },
@@ -1692,13 +1753,18 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fc-split' },
           h('div', null, customers.length ? h('div', { className: 'fc-card', style: { padding: '6px 7px' } },
             h('div', { className: 'fc-rows' }, customers.map(customer => h('button', {
-              key: customer.id, type: 'button', className: 'fc-row',
+              key: customer.id, type: 'button', className: 'fc-row fc-reg-row',
               'aria-selected': customer.id === selected,
               onClick: () => setSelected(customer.id)
             },
+              h('span', { className: 'fc-avatar', 'aria-hidden': 'true' }, initials(customer.name)),
               h('span', { className: 'fc-row-main' },
                 h('b', null, customer.name),
-                h('span', null, [customer.shortName, countOf(customer.callCount ?? 0, 'call')].filter(Boolean).join(' · ')))))))
+                h('span', { className: 'fc-reg-meta' },
+                  customer.csdNumber ? h('span', { className: 'fc-tag' }, `CSD ${customer.csdNumber}`) : null,
+                  customer.paymentTerms ? h('span', { className: 'fc-tag' }, customer.paymentTerms) : null,
+                  customer.city ? h('span', { className: 'fc-tag' }, [customer.city, customer.state].filter(Boolean).join(', ')) : null,
+                  h('span', { className: 'fc-tag' }, countOf(customer.callCount ?? 0, 'call'))))))))
             : h(Empty, null, t('customers.empty'))),
           current ? h(CustomerDetail, {
             customer: current,
@@ -1809,10 +1875,21 @@ window.__ModuleLoader__.load({
           h('header', null, h('h3', null, customer.name), h('span', { className: 'fc-spacer' }),
             h(Button, { kind: 'ghost', icon: 'trash', onClick: () => setPending({ kind: 'customer' }) }, t('customers.delete'))),
           h('div', { className: 'fc-fields' },
-            h(Field, { label: t('customers.name') }, h(TextInput, { value: customer.name, onChange: value => set('name', value) })),
-            h(Field, { label: t('customers.shortName') }, h(TextInput, { value: customer.shortName, onChange: value => set('shortName', value) })),
-            h(Field, { label: t('customers.site') }, h(TextInput, { value: customer.site, onChange: value => set('site', value) })),
-            h(Field, { label: t('customers.address'), wide: true }, h(TextInput, { value: customer.address, onChange: value => set('address', value) })),
+            h(Field, { label: t('customers.name'), wide: true }, h(TextInput, { value: customer.name, onChange: value => set('name', value) }))),
+          h('div', { className: 'fc-fields cols-3' },
+            h(Field, { label: t('customers.shortName') }, h(TextInput, { value: customer.code, onChange: value => set('code', value) })),
+            h(Field, { label: t('customers.csdNumber') }, h(TextInput, { value: customer.csdNumber, onChange: value => set('csdNumber', value) })),
+            h(Field, { label: t('customers.paymentTerms') }, h(TextInput, { value: customer.paymentTerms, onChange: value => set('paymentTerms', value) }))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('customers.addressLine1'), wide: true }, h(TextInput, { value: customer.addressLine1, onChange: value => set('addressLine1', value) })),
+            h(Field, { label: t('customers.addressLine2'), wide: true }, h(TextInput, { value: customer.addressLine2, onChange: value => set('addressLine2', value) }))),
+          h('div', { className: 'fc-fields cols-4' },
+            h(Field, { label: t('customers.city') }, h(TextInput, { value: customer.city, onChange: value => set('city', value) })),
+            h(Field, { label: t('customers.state') }, h(TextInput, { value: customer.state, onChange: value => set('state', value) })),
+            h(Field, { label: t('customers.zip') }, h(TextInput, { value: customer.zip, onChange: value => set('zip', value) })),
+            h(Field, { label: t('customers.country') }, h(TextInput, { value: customer.country, onChange: value => set('country', value) }))),
+          h('div', { className: 'fc-fields' },
+            h(Field, { label: t('customers.address'), wide: true, hint: t('customers.addressHint') }, h(TextInput, { value: customer.address, readOnly: true })),
             h(Field, { label: t('customers.notes'), wide: true }, h(TextArea, { rows: 3, value: customer.notes, onChange: value => set('notes', value) }))),
           h('div', { className: 'fc-actions' },
             h('span', { className: 'fc-status' }, `${customer.callCount ?? 0} ${t('customers.calls').toLowerCase()} · ${customer.quoteCount ?? 0} ${t('customers.quotes').toLowerCase()}`))),
@@ -2179,22 +2256,16 @@ window.__ModuleLoader__.load({
         ? groups.map(group => ({ ...group, fields: fields.filter(field => field.group === group.id) }))
         : [{ id: 'all', label: titleFor('setup.settings'), hint: '', fields }]
 
-      // A fresh install exists to be pointed at the team's database, so that
-      // section moves to the top until records are shared; once they are, the
-      // daily work comes first and the server settings can wait at the end.
+      // The declared group order is the page order. The one thing moved is the
+      // sync report, which belongs under the server it talks to.
       const ordered = (() => {
-        const list = sections.slice()
-        const take = id => {
-          const at = list.findIndex(section => section.id === id)
-          return at < 0 ? null : list.splice(at, 1)[0]
-        }
-        const database = take('database')
-        const sync = take('sync')
-        if (!database) return list
-        // Shared: the sync report belongs with the server it talks to, at the
-        // end. Local: the server section leads, and its sync section follows.
-        if (form?.dbMode === 'server') return [...list, database, ...(sync ? [sync] : [])]
-        return [database, ...(sync ? [sync] : []), ...list]
+        const list = sections.filter(section => section.id !== 'sync')
+        const sync = sections.find(section => section.id === 'sync')
+        if (!sync) return list
+        const at = list.findIndex(section => section.id === 'database')
+        if (at < 0) return [...list, sync]
+        list.splice(at + 1, 0, sync)
+        return list
       })()
 
       // The form is a copy of the saved settings, so "unsaved" is simply "the
@@ -2353,7 +2424,7 @@ window.__ModuleLoader__.load({
         h('div', { className: `fc-savebar${dirty ? ' is-dirty' : ''}` },
           h(SaveState, { status: busy === 'save' ? 'saving' : dirty ? 'dirty' : '' }),
           h('span', { className: 'fc-spacer' }),
-          h(Button, { kind: 'primary', disabled: busy === 'save' || !form, onClick: saveSettings }, t('common.save'))),
+          h(Button, { kind: 'primary', disabled: busy === 'save' || !form || !dirty, onClick: saveSettings }, t('common.save'))),
 
         h('div', { className: 'fc-section' },
           h('header', null, h('h3', null, t('setup.paths'))),
@@ -2390,6 +2461,9 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = useState('home')
       const [openId, setOpenId] = useState(null)
       const [revision, setRevision] = useState(0)
+      // A header button that says New service call must open the form, not the
+      // list: the list has its own button that already means create.
+      const [createNew, setCreateNew] = useState(false)
       const toasts = useToasts()
 
       const bump = useCallback(() => setRevision(value => value + 1), [])
@@ -2424,9 +2498,10 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [state?.stats, state?.lastExchange?.at])
 
-      const open = useCallback((nextTab, id = null) => {
+      const open = useCallback((nextTab, id = null, create = false) => {
         setTab(nextTab)
         setOpenId(id)
+        setCreateNew(create)
       }, [])
 
       const counts = {
@@ -2447,12 +2522,12 @@ window.__ModuleLoader__.load({
         if (tab === 'calls') {
           return openId
             ? h(CallEditor, { id: openId, state, toast: toasts, back: () => open('calls'), open, bump })
-            : h(CallsView, { state, toast: toasts, open, bump, revision })
+            : h(CallsView, { state, toast: toasts, open, bump, revision, startCreating: createNew })
         }
         if (tab === 'quotes') {
           return openId
             ? h(QuoteEditor, { id: openId, state, toast: toasts, back: () => open('quotes'), bump })
-            : h(QuotesView, { state, toast: toasts, open, bump, revision })
+            : h(QuotesView, { state, toast: toasts, open, bump, revision, startCreating: createNew })
         }
         if (tab === 'customers') return h(CustomersView, { state, toast: toasts, revision, bump })
         if (tab === 'lists') return h(ListsView, { state, toast: toasts, revision, bump })
@@ -2469,8 +2544,8 @@ window.__ModuleLoader__.load({
             h('p', null, t('page.subtitle'))),
           h('span', { className: 'fc-spacer' }),
           tab === 'home' ? h('div', { className: 'fc-actions tight' },
-            h(Button, { icon: 'wrench', onClick: () => open('calls') }, t('home.newCall')),
-            h(Button, { icon: 'plus', onClick: () => open('quotes') }, t('home.newQuote'))) : null),
+            h(Button, { kind: 'primary', icon: 'wrench', onClick: () => open('calls', null, true) }, t('home.newCall')),
+            h(Button, { icon: 'plus', onClick: () => open('quotes', null, true) }, t('home.newQuote'))) : null),
         h('div', { className: 'fc-shell' },
           h('nav', { className: 'fc-nav', 'aria-label': t('nav') }, NAV.map(([key, label, icon]) =>
             h('button', {

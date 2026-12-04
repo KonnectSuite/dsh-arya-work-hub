@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { PLUGIN_ID, ROW_ID, SIDEBAR_ID } from '../lib/settings.js'
+import { findOffenders } from '../scripts/check-data.mjs'
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const read = relative => readFileSync(path.join(ROOT, relative), 'utf8')
@@ -123,23 +124,12 @@ test('customer material stays out of git', () => {
   // that does not have it is the normal case, not a failure.
 })
 
-test('no customer-shaped data appears in tracked source or docs', () => {
-  // A list of real names in the repository would be the leak it exists to prevent,
-  // so this checks shape instead: an export file name, or a quoted five-digit CSD
-  // code that does not start with zero, on a line that also names a US state.
-  const exportName = /workhub-fc[\w.-]*\.(csv|xlsx|xls|sqlite|db|dump|bak|parquet)/i
-  const codeWithState = /['"][1-9]\d{4}['"][^\n]*\b(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/
-  const files = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'index.js', 'client.js',
-    'scripts/fc_docx.py', 'scripts/trace_logo.py', 'docs/setup.md', 'docs/templates.md', 'docs/compatibility.md',
-    'docs/workflow-service-calls.md', 'docs/workflow-quotes.md',
-    'lib/ids.js', 'lib/settings.js', 'lib/store.js', 'lib/deps.js', 'lib/ai.js', 'lib/docx.js', 'lib/probe.js', 'lib/db.js', 'lib/dbconn.js', 'lib/lookups.js',
-    'test/ids.test.mjs', 'test/settings.test.mjs', 'test/deps.test.mjs', 'test/api.test.mjs', 'test/docx.test.mjs']
-  const offenders = []
-  for (const file of files) {
-    const lines = read(file).split(/\r?\n/)
-    lines.forEach((line, index) => { if (exportName.test(line) || codeWithState.test(line)) offenders.push(`${file}:${index + 1}`) })
-  }
-  assert.deepEqual(offenders, [])
+test('no real customer data appears in tracked files', () => {
+  // Fixtures use invented customers, the CSD number 00000 and an address on
+  // 1 TEST ST, FICTIONVILLE. The check is by shape rather than by a list of
+  // names: a list of real customers in the repository would be the leak it
+  // exists to prevent.
+  assert.deepEqual(findOffenders(ROOT), [])
 })
 
 test('the changelog documents the version being shipped', () => {

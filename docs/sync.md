@@ -9,7 +9,7 @@ The point of the design is that the shop keeps working when the server does not.
 | Kind | Key | Notes |
 | --- | --- | --- |
 | Lookups | `domain \| value` | Both lists: service types, quote types, time categories |
-| Customers | `id` | Including the customer's own number |
+| Customers | `id` | Including the customer's own number, its CSD number, its payment terms and the address parts |
 | Contacts | `id` | |
 | Service calls | `id` | Intake notes, time entries, notes, per-call document names |
 | Quotes | `id` | Line items, scope, customer block |

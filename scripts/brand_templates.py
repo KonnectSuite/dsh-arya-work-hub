@@ -4,8 +4,8 @@
 Two problems this fixes, both reported from the page:
 
 * The quote and the service report were set in different faces. The quote
-  template pins Calibri on its Normal style - the same face every Example Fabricating
-  reference quote uses - while the service report template carries the newer
+  template pins Calibri on its Normal style - the face the reference quotes
+  use - while the service report template carries the newer
   Office theme, so its body fell back to Aptos through the theme. The two
   documents therefore printed in two different families even though neither
   template sets a font on a single run.
