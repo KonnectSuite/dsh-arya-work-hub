@@ -123,9 +123,12 @@ test('customer material stays out of git', () => {
   // that does not have it is the normal case, not a failure.
 })
 
-test('no real customer name appears in tracked source or docs', () => {
-  // Test fixtures use invented customers. This guards the rule against reintroduction.
-  const forbidden = /Example Fabricating|\bFICTIONVILLE\b|Sample|\bEXAMPLEDIM\b|EXAMPLE-DIM/
+test('no customer-shaped data appears in tracked source or docs', () => {
+  // A list of real names in the repository would be the leak it exists to prevent,
+  // so this checks shape instead: an export file name, or a quoted five-digit CSD
+  // code that does not start with zero, on a line that also names a US state.
+  const exportName = /workhub-fc[\w.-]*\.(csv|xlsx|xls|sqlite|db|dump|bak|parquet)/i
+  const codeWithState = /['"][1-9]\d{4}['"][^\n]*\b(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/
   const files = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'index.js', 'client.js',
     'scripts/fc_docx.py', 'scripts/trace_logo.py', 'docs/setup.md', 'docs/templates.md', 'docs/compatibility.md',
     'docs/workflow-service-calls.md', 'docs/workflow-quotes.md',
@@ -134,7 +137,7 @@ test('no real customer name appears in tracked source or docs', () => {
   const offenders = []
   for (const file of files) {
     const lines = read(file).split(/\r?\n/)
-    lines.forEach((line, index) => { if (forbidden.test(line)) offenders.push(`${file}:${index + 1}`) })
+    lines.forEach((line, index) => { if (exportName.test(line) || codeWithState.test(line)) offenders.push(`${file}:${index + 1}`) })
   }
   assert.deepEqual(offenders, [])
 })
