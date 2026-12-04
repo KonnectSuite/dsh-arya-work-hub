@@ -10,7 +10,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { composeContactName, planContactSplit, splitContactName } from '../lib/people.js'
-import { openDb } from '../lib/db.js'
+import { openDb, SCHEMA_VERSION } from '../lib/db.js'
 
 async function tempStore(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fc-people-'))
@@ -111,7 +111,7 @@ test('an installed database gains the name fields with every contact still intac
   // The counts the upgrade reports are on the record.
   assert.equal(db.meta('contact_split_converted'), '1')
   assert.equal(db.meta('contact_split_single_word'), '1')
-  assert.equal(db.meta('schema_version'), '5')
+  assert.equal(db.meta('schema_version'), String(SCHEMA_VERSION))
 })
 
 test('a contact is created and found by its parts', async t => {
@@ -201,4 +201,32 @@ test('a contact travels with its name parts, and an older peer still lands', asy
   const legacy = target.contacts(customer.id).find(row => row.id === 'con-legacy')
   assert.equal(legacy.firstName, 'Chris')
   assert.equal(legacy.lastName, 'Alvarez')
+})
+test('a name typed into a picker is split, and the same person is not added twice', async t => {
+  const db = await tempStore(t)
+  const customer = db.createCustomer({ name: 'Example Foods' })
+
+  // This is the shape the call picker posts: the one string a technician types.
+  const dana = db.createContact({ customerId: customer.id, name: 'Dana Whitfield' })
+  assert.equal(dana.firstName, 'Dana')
+  assert.equal(dana.lastName, 'Whitfield')
+  assert.equal(dana.name, 'Dana Whitfield')
+
+  // The same person typed again, in any case, is the same contact.
+  const again = db.createContact({ customerId: customer.id, name: 'dana whitfield' })
+  assert.equal(again.id, dana.id)
+  assert.equal(db.contacts(customer.id).length, 1)
+
+  // A different customer may of course have somebody with the same name.
+  const other = db.createCustomer({ name: 'Example Metals' })
+  const elsewhere = db.createContact({ customerId: other.id, name: 'Dana Whitfield' })
+  assert.notEqual(elsewhere.id, dana.id)
+})
+
+test('the call pickers post the typed name as a name, never as a first name', async () => {
+  const source = await fs.readFile(new URL('../client.js', import.meta.url), 'utf8')
+  assert.ok(source.includes('body: { contact: { customerId, name } }'))
+  // The bug this pins: the whole string went into firstName, so the store saw
+  // a person called "Dana Whitfield" with no surname.
+  assert.ok(!source.includes('firstName: name'))
 })

@@ -49,6 +49,7 @@ export const ROUTES = Object.freeze({
   note: '/api/frommconnect.note',
   customers: '/api/frommconnect.customers',
   contacts: '/api/frommconnect.contacts',
+  assets: '/api/frommconnect.assets',
   lookups: '/api/frommconnect.lookups',
   stats: '/api/frommconnect.stats',
   document: '/api/frommconnect.document',
@@ -348,7 +349,7 @@ export function createApi(options = {}) {
    * count alone leaves the operator hunting for them.
    */
   function inUseMessage(usage) {
-    const label = usage.customer?.name ?? usage.contact?.name ?? 'That record'
+    const label = usage.customer?.name ?? usage.contact?.name ?? usage.asset?.name ?? 'That record'
     const detail = (list, noun) => list.length === 1
       ? `1 ${noun} (${list[0]})`
       : `${list.length} ${noun}s (${list.slice(0, 3).join(', ')}${list.length > 3 ? ', …' : ''})`
@@ -405,6 +406,43 @@ export function createApi(options = {}) {
         return json({ ok: true, contact: updated })
       }
       return json({ ok: true, contact: store.createContact(payload?.contact ?? {}) })
+    } catch (error) {
+      return badRequest(String(error?.message ?? error))
+    }
+  }
+
+
+  async function handleAssets(request) {
+    const store = await db()
+    if (request.method === 'GET') {
+      const url = query(request)
+      // The history is the reason an asset exists, so it is the same route: one
+      // call for the panel that shows what came before.
+      const history = url.searchParams.get('history')
+      if (history) {
+        const detail = store.assetHistory(history)
+        if (!detail) return json({ error: 'No such asset.' }, 404)
+        return json({ ok: true, ...detail })
+      }
+      const customer = url.searchParams.get('customer')
+      return json({ ok: true, assets: store.assets(customer || null, { search: url.searchParams.get('search') ?? '' }) })
+    }
+    if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405)
+    const payload = await body(request)
+    try {
+      if (payload?.action === 'delete') {
+        const result = store.deleteAsset(payload.id)
+        if (!result?.usage) return json({ error: 'No such asset.' }, 404)
+        if (!result.removed) return json({ error: inUseMessage(result.usage), code: 'in_use', usage: result.usage }, 409)
+        return json({ ok: true, removed: result.removed })
+      }
+      if (payload?.action === 'update') {
+        const updated = store.updateAsset(payload.id, payload.asset ?? {})
+        if (!updated) return json({ error: 'No such asset.' }, 404)
+        return json({ ok: true, asset: updated })
+      }
+      const asset = store.createAsset(payload?.asset ?? {})
+      return json({ ok: true, asset, created: asset.created === true })
     } catch (error) {
       return badRequest(String(error?.message ?? error))
     }
@@ -1444,6 +1482,7 @@ export function createApi(options = {}) {
     [ROUTES.note]: { methods: ['POST'], fetch: handleNote },
     [ROUTES.customers]: { methods: ['GET', 'POST'], fetch: handleCustomers },
     [ROUTES.contacts]: { methods: ['GET', 'POST'], fetch: handleContacts },
+    [ROUTES.assets]: { methods: ['GET', 'POST'], fetch: handleAssets },
     [ROUTES.lookups]: { methods: ['GET', 'POST'], fetch: handleLookups },
     [ROUTES.stats]: { methods: ['GET'], fetch: handleStats },
     [ROUTES.document]: { methods: ['POST'], fetch: handleDocument },

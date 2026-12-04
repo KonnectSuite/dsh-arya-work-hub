@@ -329,7 +329,48 @@ window.__ModuleLoader__.load({
       'toast.noTemplate': 'The template is missing. Restore it from Setup.',
       'toast.reportFailed': 'The report was not written',
       'toast.conflict': 'This record changed in another tab; it was reloaded.',
-      'toast.saved': 'Saved'
+      'toast.saved': 'Saved',
+
+      'common.open': 'Open list',
+      'common.noMatches': 'Nothing matches that',
+      'common.show': 'Show',
+      'common.hide': 'Hide',
+
+      'calls.pickCustomer': 'Search the customer register',
+      'calls.newCustomer': 'Add this customer',
+      'calls.pickContact': 'Search this customer\'s people',
+      'calls.pickCustomerFirst': 'Pick a customer first',
+      'calls.newContact': 'Add this contact',
+      'calls.noContactsYet': 'No contacts on this customer yet — add the person who called',
+      'calls.pickAsset': 'Search this customer\'s machines',
+      'calls.newAsset': 'Add this machine',
+      'calls.noAssetsYet': 'No machines on this customer yet — add the one they called about',
+      'calls.assetNew': 'new',
+      'calls.assetCall': 'call',
+      'calls.assetLast': 'last {date}',
+      'calls.assetNoHistory': 'No calls on this machine yet. This one will be the first.',
+      'calls.serviceStart': 'Service start',
+      'calls.serviceEnd': 'Service end',
+
+      'customers.assets': 'Equipment / assets',
+      'customers.assetsHint': 'The machines this customer keeps calling about. A call that names one adds to its history.',
+      'customers.assetName': 'Machine',
+      'customers.assetSpec': 'Make · model · serial',
+      'customers.assetMake': 'Make',
+      'customers.assetModel': 'Model',
+      'customers.assetSerial': 'Serial',
+      'customers.assetCalls': 'History',
+      'customers.noAssetsTitle': 'No machines yet',
+      'customers.noAssets': 'Add the equipment they call about, and each visit will stack up against it.',
+      'customers.addAsset': 'Add machine',
+      'customers.assetSaved': 'Machine saved',
+      'customers.assetDeleteTitle': 'Delete {name}?',
+      'customers.assetDeleteBody': 'The machine leaves the list. Its calls keep the name they were written with.',
+      'customers.assetDeleteBlocked': 'That machine is still on a call',
+
+      'lists.assets': 'Equipment / assets',
+      'lists.assetsHint': 'Every machine on the register, by customer. Renaming one updates the calls that name it.',
+      'lists.assetsEmpty': 'No machines on the register yet. They appear as calls name them.'
     }
 
     const t = key => (EN[key] !== undefined ? EN[key] : key)
@@ -361,6 +402,22 @@ window.__ModuleLoader__.load({
       }
       return { ok: true, value, created: true }
     }
+    // The rows a picker shows for what has been typed so far. Matching runs
+    // on any part of a label, so "gro" finds GROSFILLEX and "pack" finds
+    // PACKAGING; the add-new row is not one of these, which is what keeps it
+    // outside the scrolling area.
+    function filterPicks(options = [], query = '') {
+      // A row keeps its `id` (how a chosen record stays linked) and its
+      // `meta` (the note on the right). Rebuilding it as {value,label} dropped
+      // both, so picking an existing row saved a name with no link behind it.
+      const list = (Array.isArray(options) ? options : []).map(option =>
+        (typeof option === 'string'
+          ? { value: option, label: option }
+          : { ...option, value: String(option?.value ?? ''), label: option?.label ?? String(option?.value ?? '') }))
+      const needle = pickFold(query)
+      if (!needle) return list
+      return list.filter(option => option.label.toLowerCase().includes(needle) || option.value.toLowerCase().includes(needle))
+    }
     // @mirror picklists:end
 
     // @mirror disclosure:begin — sections start closed; opening is opt-in.
@@ -377,6 +434,37 @@ window.__ModuleLoader__.load({
       return (state ?? {})[String(id)] === true
     }
     // @mirror disclosure:end
+
+    // @mirror dates:begin — a visit can span two days, so the screen shows a
+    // start and an end while the record keeps its list. lib/dates.js is the
+    // same code, and a test compares the two so they cannot drift apart.
+    const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/
+    const isIsoDate = value => DAY_ONLY.test(String(value ?? '').trim())
+    const dayOf = value => {
+      const match = String(value ?? '').trim().match(/^(\d{4}-\d{2}-\d{2})/)
+      return match ? match[1] : ''
+    }
+    function normaliseDates(list) {
+      const out = []
+      for (const item of Array.isArray(list) ? list : []) {
+        const day = dayOf(item)
+        if (day && !out.includes(day)) out.push(day)
+      }
+      return out
+    }
+    function dateRange(list) {
+      const days = normaliseDates(list)
+      if (!days.length) return { start: '', end: '', middle: [] }
+      if (days.length === 1) return { start: days[0], end: '', middle: [] }
+      return { start: days[0], end: days[days.length - 1], middle: days.slice(1, -1) }
+    }
+    function applyDateRange(list, which, value) {
+      const { start, end, middle } = dateRange(list)
+      const day = isIsoDate(value) ? String(value).trim() : ''
+      const next = which === 'start' ? { start: day, end, middle } : { start, end: day, middle }
+      return normaliseDates([next.start, ...next.middle, next.end])
+    }
+    // @mirror dates:end
 
     /** Local "YYYY-MM-DD" for a date input, without a UTC shift. */
     function todayValue(ms = Date.now()) {
@@ -635,7 +723,33 @@ window.__ModuleLoader__.load({
       '.fc-split{display:grid;grid-template-columns:minmax(210px,280px) minmax(0,1fr);gap:20px;align-items:start}',
       '.fc-split.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}',
       '@media (max-width:900px){.fc-split{grid-template-columns:1fr}}',
-      '.fc-sticky{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base,#fff);padding-bottom:8px}',
+              // The record picker: bounded rows that scroll, an add-new row that does
+        // not, and a caret that says there is a list behind the field.
+        '.fc-picker{position:relative;display:block;width:100%}',
+        '.fc-picker-field{position:relative;display:block}',
+        '.fc-picker-field .fc-input{padding-right:30px}',
+        '.fc-picker-caret{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:24px;height:24px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-secondary,#5f5f5f);cursor:pointer}',
+        '.fc-picker-caret:hover{background:rgba(15,18,22,.06)}',
+        '.fc-caret{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor}',
+        '.fc-picker-pop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:45;display:flex;flex-direction:column;max-height:288px;border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:10px;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 12px 32px rgba(15,18,22,.16);overflow:hidden}',
+        '.fc-picker-scroll{max-height:236px;overflow-y:auto;overscroll-behavior:contain;padding:4px}',
+        '.fc-picker-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}',
+        '.fc-picker-row.is-active{background:rgba(15,18,22,.06)}',
+        '.fc-picker-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.fc-picker-meta{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary,#5f5f5f);white-space:nowrap}',
+        '.fc-picker-empty{display:block;padding:12px 10px;font-size:12px;color:var(--dsw-alias-label-secondary,#5f5f5f)}',
+        '.fc-picker-addrow{display:flex;align-items:center;gap:6px;width:100%;padding:9px 10px;border:0;border-top:1px solid var(--dsw-alias-border-l1,#ececec);background:none;font:inherit;font-size:12.5px;color:var(--fc-accent,#2563eb);text-align:left;cursor:pointer}',
+        '.fc-picker-addrow:hover{background:rgba(15,18,22,.04)}',
+        '.fc-picker-add{display:flex;align-items:center;gap:6px;padding:8px;border-top:1px solid var(--dsw-alias-border-l1,#ececec)}',
+        '.fc-picker-add .fc-input{flex:1}',
+        '.fc-asset-history{margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1,#ececec);border-radius:8px}',
+        '.fc-asset-line{display:flex;align-items:center;gap:8px;font-size:12px}',
+        '.fc-asset-line b{font-weight:600}',
+        '.fc-asset-calls{display:flex;flex-direction:column;gap:2px;margin-top:6px}',
+        '.fc-asset-call{display:flex;align-items:center;gap:10px;padding:5px 4px;border:0;border-radius:6px;background:none;font:inherit;font-size:12px;color:inherit;text-align:left;cursor:pointer}',
+        '.fc-asset-call:hover{background:rgba(15,18,22,.05)}',
+        '.fc-link{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--fc-accent,#2563eb);cursor:pointer}',
+'.fc-sticky{position:sticky;top:0;z-index:5;background:var(--dsw-alias-bg-base,#fff);padding-bottom:8px}',
       '@media (min-width:1440px){.fc-main{padding-left:36px;padding-right:36px}}',
       '@media (max-width:520px){.fc-main{padding:16px 12px 56px}.fc-tiles{grid-template-columns:1fr 1fr}}',
 
@@ -659,6 +773,7 @@ window.__ModuleLoader__.load({
       timer: 'api/frommconnect.timer',
       customers: 'api/frommconnect.customers',
       contacts: 'api/frommconnect.contacts',
+      assets: 'api/frommconnect.assets',
       lookups: 'api/frommconnect.lookups',
       stats: 'api/frommconnect.stats',
       document: 'api/frommconnect.document',
@@ -979,6 +1094,157 @@ window.__ModuleLoader__.load({
         }),
         h(Button, { kind: 'primary', disabled: busy || !typed.trim(), onClick: commit }, t('common.add')),
         h(IconButton, { name: 'x', label: t('common.cancel'), onClick: () => { setAdding(false); setTyped('') } }))
+    }
+
+    /**
+     * A record picker that stays usable when the list is long.
+     *
+     * The customer field used to be a text box with a browser datalist behind
+     * it. That popup belongs to the browser: it cannot be scrolled to the end,
+     * it has nowhere to put an "add new" row, and with a full register the
+     * last names were simply out of reach. This one is part of the page.
+     *
+     *   * the rows scroll inside a fixed height, so the entry after the last
+     *     visible one is one wheel away rather than missing;
+     *   * the add-new row sits below the scroll area and never moves;
+     *   * typing filters on any part of a name, not just the first letters.
+     *
+     * Key to Close, the list closes and nothing is picked. Choosing a row that
+     * is already selected is a no-op, not a duplicate.
+     */
+    function RecordPicker({ value, options, onChange, onCreate, placeholder, addLabel, createLabel, disabled, emptyHint }) {
+      const [open, setOpen] = useState(false)
+      const [query, setQuery] = useState('')
+      const [adding, setAdding] = useState(false)
+      const [typed, setTyped] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [active, setActive] = useState(0)
+      const box = useRef(null)
+      const rows = filterPicks(options ?? [], query)
+      const current = String(value ?? '')
+
+      useEffect(() => {
+        if (!open) return undefined
+        const away = event => { if (box.current && !box.current.contains(event.target)) setOpen(false) }
+        document.addEventListener('mousedown', away)
+        return () => document.removeEventListener('mousedown', away)
+      }, [open])
+
+      const pick = option => {
+        onChange(option.value, option)
+        setOpen(false)
+        setQuery('')
+        setAdding(false)
+      }
+
+      const create = async () => {
+        const wanted = cleanPick(typed)
+        if (!wanted) return
+        // A name the list already has is that row, not a second copy of it.
+        const existing = (options ?? []).find(option =>
+          pickFold(option.label ?? option.value) === pickFold(wanted) || pickFold(option.value) === pickFold(wanted))
+        if (existing) { pick(existing); setTyped(''); return }
+        if (!onCreate) return
+        setBusy(true)
+        try {
+          const made = await onCreate(wanted)
+          if (made) pick(made)
+          setTyped('')
+          setAdding(false)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('span', { className: 'fc-picker', ref: box },
+        h('span', { className: 'fc-picker-field' },
+          h('input', {
+            className: 'fc-input',
+            value: open ? query : current,
+            placeholder: placeholder ?? '',
+            autoComplete: 'off',
+            disabled,
+            role: 'combobox',
+            'aria-expanded': open ? 'true' : 'false',
+            onFocus: () => { if (!disabled) { setOpen(true); setQuery('') } },
+            onClick: () => { if (!disabled) setOpen(true) },
+            onChange: event => { setQuery(event.target.value); setOpen(true); setActive(0) },
+            onKeyDown: event => {
+              if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setActive(index => Math.min(index + 1, Math.max(rows.length - 1, 0))) }
+              else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)) }
+              else if (event.key === 'Enter') { event.preventDefault(); if (open && rows[active]) pick(rows[active]) }
+              else if (event.key === 'Escape') { setOpen(false); setQuery('') }
+            }
+          }),
+          h('button', {
+            type: 'button', className: 'fc-picker-caret', disabled,
+            'aria-label': open ? t('common.close') : t('common.open'),
+            onClick: event => { event.stopPropagation(); setOpen(next => !next); setQuery('') }
+          }, h('span', { className: 'fc-caret' }))),
+        open ? h('span', { className: 'fc-picker-pop' },
+          h('span', { className: 'fc-picker-scroll', role: 'listbox' },
+            rows.length
+              ? rows.map((option, index) => h('button', {
+                key: option.value + '|' + index, type: 'button', role: 'option',
+                'aria-selected': option.value === current ? 'true' : 'false',
+                className: 'fc-picker-row' + (index === active ? ' is-active' : ''),
+                onMouseEnter: () => setActive(index),
+                onClick: () => pick(option)
+              },
+                h('span', { className: 'fc-picker-label' }, option.label),
+                option.meta ? h('span', { className: 'fc-picker-meta' }, option.meta) : null))
+              : h('span', { className: 'fc-picker-empty' }, emptyHint ?? t('common.noMatches'))),
+          // Outside the scroll area on purpose: this row is the reason the
+          // picker exists, so a long list must never push it out of reach.
+          adding
+            ? h('span', { className: 'fc-picker-add' },
+              h('input', {
+                className: 'fc-input', value: typed, autoFocus: true, autoComplete: 'off',
+                placeholder: createLabel ?? addLabel ?? t('common.addNew'),
+                onChange: event => setTyped(event.target.value),
+                onKeyDown: event => {
+                  if (event.key === 'Enter') { event.preventDefault(); create() }
+                  if (event.key === 'Escape') { setAdding(false); setTyped('') }
+                }
+              }),
+              h(Button, { kind: 'primary', disabled: busy || !typed.trim(), onClick: create }, t('common.add')),
+              h(IconButton, { name: 'x', label: t('common.cancel'), onClick: () => { setAdding(false); setTyped('') } }))
+            : h('button', {
+              type: 'button', className: 'fc-picker-addrow',
+              onClick: () => { setAdding(true); setTyped(query) }
+            }, h(Icon, { name: 'plus', size: 12 }), h('span', null, addLabel ?? t('common.addNew'))))
+        : null)
+    }
+
+    /**
+     * What came before on this machine: the count, the last visit, and the
+     * calls themselves. "This binder has been down four times" is worth
+     * knowing before the technician walks in, so it is one line under the
+     * asset field and one click from the list of visits.
+     */
+    function AssetHistory({ assetId, open, onExpand, onOpenRecord }) {
+      const detail = useLoader(
+        () => (assetId ? api(ROUTES.assets + '?history=' + encodeURIComponent(assetId)) : Promise.resolve(null)),
+        [assetId]
+      )
+      if (!assetId) return null
+      if (detail.loading && !detail.value) return h('p', { className: 'fc-hint' }, t('common.loading'))
+      if (detail.error || !detail.value) return null
+      const summary = detail.value.summary ?? {}
+      const calls = detail.value.calls ?? []
+      if (!summary.count) return h('p', { className: 'fc-hint' }, t('calls.assetNoHistory'))
+      return h('div', { className: 'fc-asset-history' },
+        h('div', { className: 'fc-asset-line' },
+          h('b', null, countOf(summary.count, t('calls.assetCall'))),
+          summary.lastService ? h('span', null, fill(t('calls.assetLast'), { date: summary.lastService })) : null,
+          h('span', { className: 'fc-spacer' }),
+          h('button', { type: 'button', className: 'fc-link', onClick: onExpand }, open ? t('common.hide') : t('common.show'))),
+        open ? h('div', { className: 'fc-asset-calls' }, calls.map(call => h('button', {
+          key: call.id, type: 'button', className: 'fc-asset-call', onClick: () => onOpenRecord?.(call.id)
+        },
+          h('span', { className: 'fc-mono' }, call.number),
+          h('span', null, (call.serviceDates ?? []).join(', ') || call.openedOn || '—'),
+          h(Chip, { state: call.status })))) : null)
     }
 
     function Empty({ children }) {
@@ -1413,11 +1679,20 @@ window.__ModuleLoader__.load({
           h('header', null, h('h3', null, t('calls.new')), h('span', { className: 'fc-status' }, t('calls.newHint'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('calls.customer') },
-              h(TextInput, {
+              h(RecordPicker, {
                 value: draft.customer,
-                onChange: value => setDraft(current => ({ ...current, customer: value })),
-                placeholder: 'Riverbend Packaging Co.',
-                list: 'fc-customers'
+                placeholder: t('calls.pickCustomer'),
+                createLabel: t('calls.newCustomer'),
+                options: (customers.value?.customers ?? []).map(entry => ({
+                  value: entry.name, label: entry.name, id: entry.id,
+                  meta: entry.csdNumber ? 'CSD ' + entry.csdNumber : ''
+                })),
+                onChange: (name, option) => setDraft(current => ({ ...current, customer: name, customerId: option?.id ?? null })),
+                onCreate: async name => {
+                  const made = await api(ROUTES.customers, { method: 'POST', body: { customer: { name } } })
+                  bump()
+                  return { value: made.customer.name, label: made.customer.name, id: made.customer.id }
+                }
               })),
             h(Field, { label: t('calls.site') },
               h(TextInput, { value: draft.site, onChange: value => setDraft(current => ({ ...current, site: value })) })),
@@ -1429,7 +1704,6 @@ window.__ModuleLoader__.load({
                 options: (state?.lookups?.service_type ?? []).map(entry => ({ value: entry.value, label: entry.label })),
                 onCreate: addServiceType
               }))),
-          h('datalist', { id: 'fc-customers' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
           h('div', { className: 'fc-actions' },
             h(Button, { kind: 'primary', disabled: busy, onClick: create }, busy ? t('common.loading') : t('common.create')),
             h(Button, { kind: 'ghost', onClick: () => setCreating(false) }, t('common.cancel')))) : null,
@@ -1763,17 +2037,66 @@ function TimerPanel({ record, state, toast, reload }) {
       const { record, error, status, apply, reload } = useRecord('calls', id, toast, bump)
       const [busy, setBusy] = useState('')
       const [warnings, setWarnings] = useState([])
-      // The datalist is the customer register, so a name typed here is the same
-      // spelling that links the record to that customer.
-      const customers = useLoader(() => api(ROUTES.customers), [])
+      const [customerRev, setCustomerRev] = useState(0)
+      const [contactRev, setContactRev] = useState(0)
+      const [assetRev, setAssetRev] = useState(0)
+      const [showHistory, setShowHistory] = useState(false)
+      // The customer register is the list the picker shows, so a name chosen
+      // here is the same spelling that links the record to that customer.
+      const customers = useLoader(() => api(ROUTES.customers), [customerRev])
+      // People and machines are scoped to the customer on the call: with no
+      // customer there is no list to offer, and the field says so.
+      const customerId = record?.customerId ?? null
+      const contacts = useLoader(
+        () => (customerId ? api(ROUTES.contacts + '?customer=' + encodeURIComponent(customerId)) : Promise.resolve(null)),
+        [customerId, contactRev]
+      )
+      const assets = useLoader(
+        () => (customerId ? api(ROUTES.assets + '?customer=' + encodeURIComponent(customerId)) : Promise.resolve(null)),
+        [customerId, assetRev]
+      )
 
       if (error) return h('div', null, h(Banner, { title: t('common.error') }, error.message))
       if (!record) return h('p', { className: 'fc-status' }, t('common.loading'))
 
       const set = (key, value) => apply(current => ({ ...current, [key]: value }))
-      // The Host may hand back either a list or the JSON/comma text an older
-      // database row carried, so never assume an array.
-      const setDates = value => set('serviceDates', toDateList(value))
+
+      const contactOptions = (contacts.value?.contacts ?? []).map(contact => ({
+        value: contact.name, label: contact.name, id: contact.id, meta: contact.role ?? ''
+      }))
+      const assetOptions = (assets.value?.assets ?? []).map(asset => ({
+        value: asset.name, label: asset.name, id: asset.id,
+        meta: asset.callCount ? countOf(asset.callCount, t('calls.assetCall')) : t('calls.assetNew')
+      }))
+
+      // A person or a machine created from inside the call belongs to the
+      // customer on the call: both are made under that customer and selected
+      // on the spot, without leaving what has been typed behind.
+      const createContactFor = async name => {
+        if (!customerId) return null
+        try {
+          const made = await api(ROUTES.contacts, { method: 'POST', body: { contact: { customerId, name } } })
+          setContactRev(value => value + 1)
+          bump()
+          return { value: made.contact.name, label: made.contact.name, id: made.contact.id }
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+          return null
+        }
+      }
+
+      const createAssetFor = async name => {
+        if (!customerId) return null
+        try {
+          const made = await api(ROUTES.assets, { method: 'POST', body: { asset: { customerId, name } } })
+          setAssetRev(value => value + 1)
+          bump()
+          return { value: made.asset.name, label: made.asset.name, id: made.asset.id }
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+          return null
+        }
+      }
 
       // Adding a service type from inside the call: the list learns the value and
       // the call keeps it, without a trip through Setup.
@@ -1831,9 +2154,46 @@ function TimerPanel({ record, state, toast, reload }) {
           h('header', null, h('h3', null, t('calls.job'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('calls.customer') },
-              h(TextInput, { value: record.customer, onChange: value => set('customer', value), list: 'fc-cust' })),
+              h(RecordPicker, {
+                value: record.customer,
+                placeholder: t('calls.pickCustomer'),
+                createLabel: t('calls.newCustomer'),
+                options: (customers.value?.customers ?? []).map(entry => ({
+                  value: entry.name, label: entry.name, id: entry.id,
+                  meta: entry.csdNumber ? 'CSD ' + entry.csdNumber : ''
+                })),
+                onChange: (name, option) => {
+                  const nextId = option?.id ?? null
+                  apply(current => {
+                    // A different customer means a different list of people and
+                    // machines, so links to the old customer's records are
+                    // cleared rather than left pointing at them. Retyping the
+                    // same customer keeps them.
+                    const moved = nextId && current.customerId && nextId !== current.customerId
+                    return moved
+                      ? { ...current, customer: name, customerId: nextId, contact: '', contactId: null, intakeFrom: '', callerId: null, equipment: '', assetId: null }
+                      : { ...current, customer: name, customerId: nextId ?? current.customerId }
+                  })
+                },
+                onCreate: async name => {
+                  const made = await api(ROUTES.customers, { method: 'POST', body: { customer: { name } } })
+                  setCustomerRev(value => value + 1)
+                  bump()
+                  return { value: made.customer.name, label: made.customer.name, id: made.customer.id }
+                }
+              })),
             h(Field, { label: t('calls.site') }, h(TextInput, { value: record.site, onChange: value => set('site', value) })),
-            h(Field, { label: t('calls.contact') }, h(TextInput, { value: record.contact, onChange: value => set('contact', value) })),
+            h(Field, { label: t('calls.contact'), hint: record.customerId ? null : t('calls.pickCustomerFirst') },
+              h(RecordPicker, {
+                value: record.contact,
+                disabled: !record.customerId,
+                placeholder: record.customerId ? t('calls.pickContact') : t('calls.pickCustomerFirst'),
+                createLabel: t('calls.newContact'),
+                emptyHint: t('calls.noContactsYet'),
+                options: contactOptions,
+                onChange: (name, option) => apply(current => ({ ...current, contact: name, contactId: option?.id ?? null })),
+                onCreate: createContactFor
+              })),
             h(Field, { label: t('calls.technician') }, h(TextInput, { value: record.technician, onChange: value => set('technician', value) })),
             h(Field, { label: t('calls.serviceType') },
               h(Picklist, {
@@ -1858,17 +2218,59 @@ function TimerPanel({ record, state, toast, reload }) {
               })),
             h(Field, { label: t('calls.opened') }, h(TextInput, { value: record.openedOn, onChange: value => set('openedOn', value), type: 'date' })),
             h(Field, { label: t('calls.due') }, h(TextInput, { value: record.dueOn, onChange: value => set('dueOn', value), type: 'date' })),
-            h(Field, { label: t('calls.dates'), hint: t('calls.datesHint') },
-              h(TextInput, { value: toDateList(record.serviceDates).join(', '), onChange: setDates })),
-            h(Field, { label: t('calls.equipment') }, h(TextInput, { value: record.equipment, onChange: value => set('equipment', value) })),
-            h(Field, { label: t('calls.followUp') }, h(TextInput, { value: record.followUp, onChange: value => set('followUp', value) })))),
-        h('datalist', { id: 'fc-cust' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
+            h(Field, { label: t('calls.serviceStart') },
+              h(TextInput, {
+                type: 'date', value: dateRange(record.serviceDates).start,
+                onChange: value => set('serviceDates', applyDateRange(record.serviceDates, 'start', value))
+              })),
+            h(Field, { label: t('calls.serviceEnd') },
+              h(TextInput, {
+                type: 'date', value: dateRange(record.serviceDates).end,
+                onChange: value => set('serviceDates', applyDateRange(record.serviceDates, 'end', value))
+              })),
+            h(Field, { label: t('calls.equipment'), wide: true, hint: record.customerId ? null : t('calls.pickCustomerFirst') },
+              h(RecordPicker, {
+                value: record.equipment,
+                disabled: !record.customerId,
+                placeholder: record.customerId ? t('calls.pickAsset') : t('calls.pickCustomerFirst'),
+                createLabel: t('calls.newAsset'),
+                addLabel: t('calls.newAsset'),
+                emptyHint: t('calls.noAssetsYet'),
+                options: assetOptions,
+                onChange: (name, option) => apply(current => ({ ...current, equipment: name, assetId: option?.id ?? null })),
+                onCreate: createAssetFor
+              }),
+              h(AssetHistory, {
+                assetId: record.assetId,
+                open: showHistory,
+                onExpand: () => setShowHistory(value => !value),
+                onOpenRecord: next => open('calls', next)
+              })),
+            h(Field, {
+              label: t('calls.followUp'),
+              // Old rows may carry a sentence here; it is shown rather than
+              // hidden, and picking a day replaces it.
+              hint: record.followUp && !isIsoDate(record.followUp) ? record.followUp : null
+            }, h(TextInput, {
+              type: 'date', value: dayOf(record.followUp),
+              onChange: value => set('followUp', value)
+            })))),
 
         h('div', { className: 'fc-section' },
           h('header', null, h('h3', null, t('calls.intake'))),
           h('p', { className: 'fc-hint' }, t('calls.intakeHint')),
           h('div', { className: 'fc-fields' },
-            h(Field, { label: t('calls.intakeFrom') }, h(TextInput, { value: record.intakeFrom, onChange: value => set('intakeFrom', value) })),
+            h(Field, { label: t('calls.intakeFrom'), hint: record.customerId ? null : t('calls.pickCustomerFirst') },
+              h(RecordPicker, {
+                value: record.intakeFrom,
+                disabled: !record.customerId,
+                placeholder: record.customerId ? t('calls.pickContact') : t('calls.pickCustomerFirst'),
+                createLabel: t('calls.newContact'),
+                emptyHint: t('calls.noContactsYet'),
+                options: contactOptions,
+                onChange: (name, option) => apply(current => ({ ...current, intakeFrom: name, callerId: option?.id ?? null })),
+                onCreate: createContactFor
+              })),
             h(Field, { label: t('calls.intakeOn') }, h(TextInput, { value: record.intakeReceivedOn, onChange: value => set('intakeReceivedOn', value), type: 'date' })),
             h(Field, { label: t('calls.intakeNotes'), wide: true },
               h(TextArea, { rows: 4, value: record.intakeNotes, onChange: value => set('intakeNotes', value) })))),
@@ -1960,10 +2362,23 @@ function TimerPanel({ record, state, toast, reload }) {
           h('header', null, h('h3', null, t('quotes.new'))),
           h('div', { className: 'fc-fields' },
             h(Field, { label: t('quotes.customer') },
-              h(TextInput, { value: draft.customer, onChange: value => setDraft(current => ({ ...current, customer: value })), list: 'fc-cust2', placeholder: 'Riverbend Packaging Co.' })),
+              h(RecordPicker, {
+                value: draft.customer,
+                placeholder: t('calls.pickCustomer'),
+                createLabel: t('calls.newCustomer'),
+                options: (customers.value?.customers ?? []).map(entry => ({
+                  value: entry.name, label: entry.name, id: entry.id,
+                  meta: entry.csdNumber ? 'CSD ' + entry.csdNumber : ''
+                })),
+                onChange: name => setDraft(current => ({ ...current, customer: name })),
+                onCreate: async name => {
+                  const made = await api(ROUTES.customers, { method: 'POST', body: { customer: { name } } })
+                  bump()
+                  return { value: made.customer.name, label: made.customer.name, id: made.customer.id }
+                }
+              })),
             h(Field, { label: t('quotes.summary'), hint: t('quotes.summaryHint'), wide: true },
               h(TextArea, { rows: 5, value: draft.projectSummary, onChange: value => setDraft(current => ({ ...current, projectSummary: value })) }))),
-          h('datalist', { id: 'fc-cust2' }, (customers.value?.customers ?? []).map(entry => h('option', { key: entry.id, value: entry.name }))),
           h('div', { className: 'fc-actions' },
             h(Button, {
               kind: 'primary', icon: 'sparkle', disabled: busy || !draft.customer.trim() || !draft.projectSummary.trim(),
@@ -2208,6 +2623,10 @@ function TimerPanel({ record, state, toast, reload }) {
 
 function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
       const [contacts, setContacts] = useState([])
+      const [assets, setAssets] = useState([])
+      const blankAsset = () => ({ name: '', make: '', model: '', serial: '' })
+      const [assetDraft, setAssetDraft] = useState(blankAsset)
+      const [assetEditing, setAssetEditing] = useState(null)
       const blankDraft = () => ({ firstName: '', lastName: '', role: '', email: '', phone: '' })
       const [draft, setDraft] = useState(blankDraft)
       const [editing, setEditing] = useState(null)
@@ -2231,7 +2650,60 @@ function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
         }
       }, [customer.id])
 
+      const loadAssets = useCallback(async () => {
+        try {
+          const payload = await api(ROUTES.assets + '?customer=' + encodeURIComponent(customer.id))
+          setAssets(payload.assets ?? [])
+        } catch {
+          setAssets([])
+        }
+      }, [customer.id])
+
       useEffect(() => { loadContacts() }, [loadContacts])
+      useEffect(() => { loadAssets() }, [loadAssets])
+
+      const startEditAsset = asset => {
+        setAssetEditing(asset.id)
+        setAssetDraft({ name: asset.name, make: asset.make ?? '', model: asset.model ?? '', serial: asset.serial ?? '' })
+      }
+
+      const saveAsset = async id => {
+        const name = assetDraft.name.trim()
+        if (!name) return
+        setBusy(true)
+        try {
+          if (id) {
+            await api(ROUTES.assets, { method: 'POST', body: { action: 'update', id, asset: { ...assetDraft, name } } })
+          } else {
+            await api(ROUTES.assets, { method: 'POST', body: { asset: { ...assetDraft, name, customerId: customer.id } } })
+          }
+          setAssetEditing(null)
+          setAssetDraft(blankAsset())
+          await loadAssets()
+          bump()
+          toast.push({ title: t('customers.assetSaved') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const removeAsset = async asset => {
+        setBusy(true)
+        try {
+          await api(ROUTES.assets, { method: 'POST', body: { action: 'delete', id: asset.id } })
+          setPending(null)
+          await loadAssets()
+          bump()
+          toast.push({ title: fill(t('common.deleted'), { id: asset.name }) })
+        } catch (caught) {
+          setPending(null)
+          toast.push({ tone: 'error', title: t('customers.assetDeleteBlocked'), description: caught.message })
+        } finally {
+          setBusy(false)
+        }
+      }
 
       const submitContact = async () => {
         const contact = { ...draft, customerId: customer.id }
@@ -2333,6 +2805,14 @@ function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
             h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: () => remove(pending.contact) }, t('common.delete'))
           ]
         }, h('p', null, t('customers.contactDeleteBody'))) : null,
+        pending?.kind === 'asset' ? h(Dialog, {
+          title: fill(t('customers.assetDeleteTitle'), { name: pending.asset.name }),
+          onClose: () => setPending(null),
+          footer: [
+            h(Button, { key: 'cancel', kind: 'ghost', onClick: () => setPending(null) }, t('common.cancel')),
+            h(Button, { key: 'ok', kind: 'primary', disabled: busy, onClick: () => removeAsset(pending.asset) }, t('common.delete'))
+          ]
+        }, h('p', null, t('customers.assetDeleteBody'))) : null,
 
         h('div', { className: 'fc-section' },
           h('header', null, h('h3', null, customer.name),
@@ -2421,13 +2901,95 @@ function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
               disabled: !(draft.firstName.trim() || draft.lastName.trim()),
               onClick: submitContact
             }, editing ? t('common.save') : t('customers.addContact')),
-            editing ? h(Button, { kind: 'ghost', onClick: () => { setEditing(null); setDraft(blankDraft()) } }, t('customers.contactCancel')) : null)))
+            editing ? h(Button, { kind: 'ghost', onClick: () => { setEditing(null); setDraft(blankDraft()) } }, t('customers.contactCancel')) : null)),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('customers.assets')), h('span', { className: 'fc-spacer' }),
+            h('span', { className: 'fc-status' }, assets.length ? String(assets.length) : '')),
+          h('p', { className: 'fc-hint' }, t('customers.assetsHint')),
+          assets.length
+            ? h('table', { className: 'fc-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, t('customers.assetName')),
+                h('th', null, t('customers.assetSpec')),
+                h('th', null, t('customers.assetCalls')),
+                h('th', null, ''))),
+              h('tbody', null, assets.map(asset => h('tr', { key: asset.id },
+                h('td', null, assetEditing === asset.id
+                  ? h(TextInput, {
+                    value: assetDraft.name, autoFocus: true,
+                    onChange: value => setAssetDraft(current => ({ ...current, name: value })),
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') { event.preventDefault(); saveAsset(asset.id) }
+                      if (event.key === 'Escape') setAssetEditing(null)
+                    }
+                  })
+                  : h('b', { style: { fontWeight: 500 } }, asset.name)),
+                h('td', null, [asset.make, asset.model, asset.serial].filter(Boolean).join(' / ')),
+                h('td', null, asset.callCount
+                  ? countOf(asset.callCount, t('calls.assetCall')) + (asset.lastService ? ', last ' + asset.lastService : '')
+                  : '-'),
+                h('td', null, h('span', { className: 'fc-inline', style: { justifyContent: 'flex-end' } },
+                  assetEditing === asset.id
+                    ? h(IconButton, { name: 'check', label: t('common.save'), onClick: () => saveAsset(asset.id) })
+                    : h(IconButton, { name: 'pencil', label: t('common.rename'), onClick: () => startEditAsset(asset) }),
+                  h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => setPending({ kind: 'asset', asset }) })))))))
+            : h(EmptyState, {
+              icon: 'wrench',
+              title: t('customers.noAssetsTitle'),
+              body: t('customers.noAssets'),
+              action: h(Button, { icon: 'plus', onClick: () => document.getElementById('fc-asset-name')?.focus() }, t('customers.addAsset'))
+            }),
+          h('div', { className: 'fc-fields cols-4', style: { marginTop: '12px' } },
+            h(Field, { label: t('customers.assetName') },
+              h(TextInput, { id: 'fc-asset-name', value: assetDraft.name, onChange: value => setAssetDraft(current => ({ ...current, name: value })) })),
+            h(Field, { label: t('customers.assetMake') },
+              h(TextInput, { value: assetDraft.make, onChange: value => setAssetDraft(current => ({ ...current, make: value })) })),
+            h(Field, { label: t('customers.assetModel') },
+              h(TextInput, { value: assetDraft.model, onChange: value => setAssetDraft(current => ({ ...current, model: value })) })),
+            h(Field, { label: t('customers.assetSerial') },
+              h(TextInput, { value: assetDraft.serial, onChange: value => setAssetDraft(current => ({ ...current, serial: value })) }))),
+          h('div', { className: 'fc-actions' },
+            h(Button, {
+              kind: 'primary', icon: 'plus', disabled: busy || !assetDraft.name.trim(),
+              onClick: () => saveAsset(assetEditing)
+            }, assetEditing ? t('common.save') : t('customers.addAsset')),
+            assetEditing
+              ? h(Button, { kind: 'ghost', onClick: () => { setAssetEditing(null); setAssetDraft(blankAsset()) } }, t('common.cancel'))
+              : null)))
     }    /* ---------------------------------------------------------------- lists */
 
     function ListsView({ state, toast, revision, bump }) {
       const lookups = state?.lookups ?? {}
       const [adding, setAdding] = useState({})
       const [editing, setEditing] = useState(null)
+      const [assetEdit, setAssetEdit] = useState(null)
+      // Every asset, by customer: the place to fix a spelling that spread
+      // across four calls, which is the usual reason a name needs changing.
+      const allAssets = useLoader(() => api(ROUTES.assets), [revision])
+
+      const saveAssetName = async asset => {
+        const name = String(assetEdit?.name ?? '').trim()
+        if (!name) return
+        try {
+          await api(ROUTES.assets, { method: 'POST', body: { action: 'update', id: asset.id, asset: { name } } })
+          setAssetEdit(null)
+          bump()
+          toast.push({ title: t('common.saved') })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('common.error'), description: caught.message })
+        }
+      }
+
+      const removeAssetRow = async asset => {
+        try {
+          await api(ROUTES.assets, { method: 'POST', body: { action: 'delete', id: asset.id } })
+          bump()
+          toast.push({ title: fill(t('common.deleted'), { id: asset.name }) })
+        } catch (caught) {
+          toast.push({ tone: 'error', title: t('customers.assetDeleteBlocked'), description: caught.message })
+        }
+      }
 
       const post = async payload => {
         try {
@@ -2503,7 +3065,38 @@ function CustomerDetail({ customer, toast, save, bump, onDeleted, state }) {
             domain === 'time_category'
               ? h(Button, { kind: 'ghost', onClick: () => post({ domain, value: 'New category', meta: { billable: false } }) }, t('common.add'))
               : null)),
-        h('p', { className: 'fc-hint' }, t('lists.seeded'))))
+        h('p', { className: 'fc-hint' }, t('lists.seeded')),
+
+        h('div', { className: 'fc-section' },
+          h('header', null, h('h3', null, t('lists.assets')), h('span', { className: 'fc-spacer' }),
+            h('span', { className: 'fc-status' }, String((allAssets.value?.assets ?? []).length))),
+          h('p', { className: 'fc-hint' }, t('lists.assetsHint')),
+          (allAssets.value?.assets ?? []).length
+            ? h('table', { className: 'fc-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, t('customers.assetName')),
+                h('th', null, t('customers.name')),
+                h('th', null, t('customers.assetCalls')),
+                h('th', null, ''))),
+              h('tbody', null, (allAssets.value?.assets ?? []).map(asset => h('tr', { key: asset.id },
+                h('td', null, assetEdit?.id === asset.id
+                  ? h(TextInput, {
+                    value: assetEdit.name, autoFocus: true,
+                    onChange: value => setAssetEdit(current => ({ ...current, name: value })),
+                    onKeyDown: event => {
+                      if (event.key === 'Enter') { event.preventDefault(); saveAssetName(asset) }
+                      if (event.key === 'Escape') setAssetEdit(null)
+                    }
+                  })
+                  : h('b', { style: { fontWeight: 500 } }, asset.name)),
+                h('td', null, asset.customer),
+                h('td', null, asset.callCount ? countOf(asset.callCount, t('calls.assetCall')) : '-'),
+                h('td', null, h('span', { className: 'fc-inline', style: { justifyContent: 'flex-end' } },
+                  assetEdit?.id === asset.id
+                    ? h(IconButton, { name: 'check', label: t('common.save'), onClick: () => saveAssetName(asset) })
+                    : h(IconButton, { name: 'pencil', label: t('common.rename'), onClick: () => setAssetEdit({ id: asset.id, name: asset.name }) }),
+                  h(IconButton, { name: 'trash', label: t('common.delete'), onClick: () => removeAssetRow(asset) })))))))
+            : h('p', { className: 'fc-hint', style: { margin: 0 } }, t('lists.assetsEmpty')))))
     }
 
     /* ---------------------------------------------------------------- setup */

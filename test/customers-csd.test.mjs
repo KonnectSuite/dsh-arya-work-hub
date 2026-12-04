@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { composeAddress, openDb, splitAddress } from '../lib/db.js'
+import { composeAddress, openDb, SCHEMA_VERSION, splitAddress } from '../lib/db.js'
 import { createApi, ROUTES } from '../index.js'
 
 /**
@@ -107,7 +107,7 @@ test('an installed database gains the CSD fields, with its addresses already in 
   // A number that lived in Short name stays exactly where it was.
   assert.equal(customer.code, '00000')
   assert.equal(customer.notes, '')
-  assert.equal(db.meta('schema_version'), '5')
+  assert.equal(db.meta('schema_version'), String(SCHEMA_VERSION))
 })
 
 test('CSD number and payment terms are fields of their own, and notes stay empty', async t => {
