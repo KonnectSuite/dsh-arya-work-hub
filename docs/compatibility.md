@@ -4,7 +4,7 @@
 
 | Component | Version this was built and verified against | Range declared |
 | --- | --- | --- |
-| AryaCode | 0.2.2.0 (`0.2.2-alpha.3.AryaCode.0.1.6`) | `engines.dsh: ">=0.2.1 <0.3.0-0"` |
+| AryaCode | 0.3.0-rc.2 (and 0.2.2.0, `0.2.2-alpha.3.AryaCode.0.1.6`) | `engines.dsh: ">=0.2.1 <0.4.0 || ^0.3.0-rc.2"` |
 | Node.js (Host runtime + CI) | 20, 22, 24 in CI on `windows-latest` | `engines.node: ">=20"` |
 | Python (bundled AryaCode runtime) | 3.12.14, pip 26.2.1 | 3.10 or newer required by the filler |
 | `python-docx` | 1.2.0 | `>=1.2,<2` |
@@ -20,7 +20,7 @@ The version ranges are declared in `package.json` under `engines`. AryaCode read
 | HTTP routes for the UI (`connection.fetch.register`) | `connection` | Yes, since 0.2.x |
 | Model calls (`llm.stream`, `llm.listProviders`, `llm.prepareCall`) | `llm` | Yes — but a *provider* must be configured by you |
 | Model currently used in chat (`agentDefaultModel.currentSelection`) | `agentDefaultModel` | Yes |
-| DOCX → PDF (`officeToPdf.convert`) | `officeToPdf`, backed by `@deepseek-ai/libreoffice-kit` + `libreoffice-kit-win32-x64` | **Yes, bundled.** Nothing to install |
+| DOCX → PDF (`officeKit.convert`) | `officeKit` since AryaCode 0.3.0 (earlier hosts exposed it as `officeToPdf`), backed by `@deepseek-ai/libreoffice-kit` + `libreoffice-kit-win32-x64` | **Yes, bundled.** Nothing to install |
 | Sidebar entry (`sidebar.panellist`), full page (`main`), locale | client slots | Yes |
 
 The plugin declares **zero runtime npm dependencies**. `@deepseek-ai/cordis` types and `@deepseek-ai/schemastery` are the only packages a plugin of this shape might reference, and this one references neither: settings are plain JSON rather than a schemastery schema, deliberately — see [CONTRIBUTING.md](../CONTRIBUTING.md).

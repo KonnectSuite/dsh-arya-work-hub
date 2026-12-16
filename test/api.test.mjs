@@ -100,7 +100,7 @@ async function makeApi(stub = {}) {
   const api = createApi({
     connection: { fetch: { register: () => async () => {} } },
     llm,
-    officeToPdf: stub.officeToPdf === null ? undefined : (stub.officeToPdf ?? { convert: async () => ({ pdf: new Uint8Array(0) }) }),
+    officeKit: stub.officeKit === null ? undefined : (stub.officeKit ?? { convert: async () => ({ pdf: new Uint8Array(0) }) }),
     agentDefaultModel: stub.agentDefaultModel === null ? undefined : (stub.agentDefaultModel ?? { currentSelection: () => ({ provider: 'qwencloud-token-plan', model: 'deepseek-v4.1-flash-1017' }) }),
     settingsStore: {
       read: async () => storedSettings,
@@ -400,7 +400,7 @@ test('a failed PDF conversion still returns the Word file with a warning', dbSki
 })
 
 test('a Host without a PDF converter says so in the response, not in an error', dbSkip, async () => {
-  const { api } = await makeApi({ officeToPdf: null })
+  const { api } = await makeApi({ officeKit: null })
   await api.invoke(ROUTES.record, post(ROUTES.record, { kind: 'call', record: callRecord() }))
   const payload = await jsonOf(await api.invoke(ROUTES.report, post(ROUTES.report, { id: 'SC-2026-008' })))
   assert.equal(payload.ok, true)

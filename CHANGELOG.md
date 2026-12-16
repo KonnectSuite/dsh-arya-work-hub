@@ -6,7 +6,9 @@ The public contract of this plugin is: the package name `@aryacode/dsh-arya-work
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Runs on AryaCode 0.3.0-rc.2.** `engines.dsh` widens from `>=0.2.1 <0.3.0-0` to `>=0.2.1 <0.4.0`. AryaCode 0.3.0 mounts the Host PDF converter as `officeKit` (row `office-kit`) instead of `officeToPdf`; the plugin takes whichever the Host exposes, so DOCX → PDF works on both and the Setup row no longer reports the converter missing on 0.3.0.
 
 ## [0.4.1] — 2026-12-04
 

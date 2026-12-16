@@ -161,7 +161,7 @@ Given a customer and a project summary, produce the text that fills a quote temp
 
 /**
  * @param options {{
- *   connection?: unknown, llm?: unknown, officeToPdf?: unknown,
+ *   connection?: unknown, llm?: unknown, officeKit?: unknown,
  *   agentDefaultModel?: { currentSelection?: () => {provider?:string, model?:string} },
  *   settingsStore?: { read(): Promise<object|null>, write(object): Promise<void> },
  *   runtime?: { probePython?, installPythonDocx?, probeGit?, fillDocx?, outlineDocx?, toPdf?, runScript? },
@@ -596,7 +596,7 @@ export function createApi(options = {}) {
     return {
       connection: options.connection !== undefined && options.connection !== null,
       llm: Boolean(options.llm),
-      officeToPdf: Boolean(options.officeToPdf),
+      officeKit: Boolean(options.officeKit),
       providers: typeof options.llm?.listProviders === 'function' ? (options.providerCount ?? null) : null,
       // The exchange exists since schema 3: records still go to the local file
       // first, and travel to the shared server when it answers.
@@ -942,10 +942,10 @@ export function createApi(options = {}) {
       const files = [{ kind: 'docx', path: out }]
       store.recordDraft({ number: record.id, base, files })
       let missingFonts = []
-      if (options.officeToPdf) {
+      if (options.officeKit) {
         const pdf = path.join(current.outputDir, `${base}.pdf`)
         try {
-          const converted = await runtime.toPdf({ officeToPdf: options.officeToPdf, docxPath: out, pdfPath: pdf })
+          const converted = await runtime.toPdf({ officeKit: options.officeKit, docxPath: out, pdfPath: pdf })
           files.push({ kind: 'pdf', path: pdf })
           store.recordDraft({ number: record.id, base, files: [{ kind: 'pdf', path: pdf }] })
           missingFonts = converted.missingFonts ?? []
@@ -1113,10 +1113,10 @@ export function createApi(options = {}) {
       })
       const files = [{ kind: 'docx', path: out }]
       store.recordDraft({ number: record.id, base, files })
-      if (options.officeToPdf) {
+      if (options.officeKit) {
         try {
           const pdf = path.join(current.outputDir, `${base}.pdf`)
-          await runtime.toPdf({ officeToPdf: options.officeToPdf, docxPath: out, pdfPath: pdf })
+          await runtime.toPdf({ officeKit: options.officeKit, docxPath: out, pdfPath: pdf })
           files.push({ kind: 'pdf', path: pdf })
           store.recordDraft({ number: record.id, base, files: [{ kind: 'pdf', path: pdf }] })
         } catch (error) {
@@ -1561,7 +1561,9 @@ export async function apply(ctx, config) {
   const options = {
     connection: ctx.get('connection', false) ?? undefined,
     llm: ctx.get('llm', false) ?? undefined,
-    officeToPdf: ctx.get('officeToPdf', false) ?? undefined,
+    // AryaCode 0.3.0 mounts the PDF converter as the `officeKit` service (row `office-kit`);
+    // hosts before it exposed the same convert() under `officeToPdf`. Take whichever answers.
+    officeKit: ctx.get('officeKit', false) ?? ctx.get('officeToPdf', false) ?? undefined,
     agentDefaultModel: ctx.get('agentDefaultModel', false) ?? undefined,
     // Optional: a pass-by-reference Host may not carry either. The Setup tab
     // degrades to a plain text field and a "type the password" path when they

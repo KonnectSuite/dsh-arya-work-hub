@@ -41,7 +41,7 @@ Sidebar → **FrommConnect** → **Setup** (the last section of the page). This 
 | --- | --- | --- |
 | Route carrier (`connection`) | AryaCode is too old to expose plugin HTTP routes | No — update AryaCode |
 | Model access (`llm`) | No provider configured, or the pinned provider was removed | Partly: *Test model* tells you which |
-| PDF conversion (`officeToPdf`) | The bundled LibreOffice Kit isn't responding | No — update/restart AryaCode |
+| PDF conversion (`officeKit`) | The bundled LibreOffice Kit isn't responding | No — update/restart AryaCode |
 | Python interpreter | Nothing runnable found, or the found one is older than 3.10 | No — but *Re-detect* re-runs discovery |
 | `python-docx` | The library that writes Word files | **Yes** — *Install* runs pip for you |
 | Word templates | A template was deleted or moved | **Yes** — *Restore bundled templates* |

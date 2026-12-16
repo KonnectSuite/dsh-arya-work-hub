@@ -26,7 +26,7 @@ const DIRS = [
 ]
 
 const ALL_GOOD = {
-  features: { connection: true, llm: true, officeToPdf: true, providers: 2, model: 'qwencloud-token-plan/deepseek-v4.1-flash-1017' },
+  features: { connection: true, llm: true, officeKit: true, providers: 2, model: 'qwencloud-token-plan/deepseek-v4.1-flash-1017' },
   python: HEALTHY_PYTHON,
   templates: TEMPLATES,
   dirs: DIRS,
@@ -122,10 +122,10 @@ test('git is the only optional row and never counts toward the attention banner'
 })
 
 test('no model provider is fixable from inside the plugin; no route carrier is not', () => {
-  const noProvider = buildDependencyReport({ ...ALL_GOOD, features: { connection: true, llm: true, officeToPdf: true, providers: 0 } })
+  const noProvider = buildDependencyReport({ ...ALL_GOOD, features: { connection: true, llm: true, officeKit: true, providers: 0 } })
   assert.equal(rowById(noProvider, 'llm').action, 'test-model')
 
-  const noCarrier = buildDependencyReport({ ...ALL_GOOD, features: { connection: false, llm: true, officeToPdf: true, providers: 2 } })
+  const noCarrier = buildDependencyReport({ ...ALL_GOOD, features: { connection: false, llm: true, officeKit: true, providers: 2 } })
   assert.equal(rowById(noCarrier, 'connection').state, 'missing')
   assert.equal(rowById(noCarrier, 'connection').action, null, 'an AryaCode update is not something this plugin can do')
 
