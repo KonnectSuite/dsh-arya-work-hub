@@ -1,6 +1,6 @@
 # Using the hub
 
-Current release: v0.4.1 (2026-12-04).
+Current release: v0.4.2 (2026-12-16).
 
 `FrommConnect` in the left sidebar opens one page with six sections:
 **Overview**, **Service calls**, **Quotes**, **Customers**, **Lists** and

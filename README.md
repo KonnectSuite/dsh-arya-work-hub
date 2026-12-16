@@ -1,6 +1,6 @@
 # FrommConnect Hub
 
-[![Version](https://img.shields.io/badge/version-0.4.1-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.2-informational.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.txt)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
 
@@ -67,7 +67,7 @@ Also included:
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-work-hub` (default branch) or pin a release tag:
-   `github:KonnectSuite/dsh-arya-work-hub#v0.4.1`.
+   `github:KonnectSuite/dsh-arya-work-hub#v0.4.2`.
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm

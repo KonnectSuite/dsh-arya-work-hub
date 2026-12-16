@@ -1,6 +1,17 @@
-# Upgrading to 0.4.1
+# Upgrading to 0.4.2
 
-2026-12-04. Plugin `@aryacode/dsh-arya-work-hub`. Latest release: **v0.4.1** (tag `v0.4.1`).
+2026-12-16. Plugin `@aryacode/dsh-arya-work-hub`. Latest release: **v0.4.2** (tag `v0.4.2`).
+
+**0.4.2 changes no behaviour.** It is the AryaCode 0.3.0-rc.2 compatibility release:
+`engines.dsh` admits `0.3.0-rc.2`, and the Host PDF converter is taken as `officeKit` where
+0.3.0 no longer exposes `officeToPdf`, so DOCX to PDF works on both hosts. Install line:
+`github:KonnectSuite/dsh-arya-work-hub#v0.4.2`.
+
+---
+
+## Upgrading to 0.4.1 (history)
+
+2026-12-04. The latest release at the time was **v0.4.1** (tag `v0.4.1`).
 
 ## Short version
 
